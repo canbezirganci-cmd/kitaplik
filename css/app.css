@@ -78,6 +78,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(1.6)}
 /* ---- okuyucu */
 #reader{position:absolute;inset:0;background:var(--paper);color:var(--ink);visibility:hidden;opacity:0;transform:scale(.97);transition:opacity .24s,transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s .3s;z-index:2}
 #reader.on{visibility:visible;opacity:1;transform:none;transition:opacity .24s,transform .3s cubic-bezier(.2,.8,.2,1)}
+/* kapalıyken menü parçaları görünmez kalıp kitaplığın dokunuşlarını yutmasın */
+#reader:not(.on),#reader:not(.on) *{pointer-events:none!important}
 .stage{position:absolute;inset:0;overflow:hidden;background:var(--paper);touch-action:none}
 .leaf{position:absolute;inset:0;overflow:hidden;background:var(--paper);will-change:transform;contain:strict}
 .leaf.cur .txt,.vs .txt{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

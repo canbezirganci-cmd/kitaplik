@@ -99,8 +99,10 @@ export class Reader {
     if (rebuild) { if (this.doc && this.doc.hyph !== S.hyph) this.doc.cache.clear(); return this.build(); }
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
-  close() { this.persist(); closeSheets(); this.root.classList.remove('on'); setTimeout(() => this.teardown(), 260); this.onClose(this.book); }
+  idle() { this.chrome(false); this.backs = []; this.showBack(); this.sel = null; this.selbar.classList.remove('on'); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
+  close() { if (!this.book) return; this.persist(); closeSheets(); this.idle(); this.root.classList.remove('on'); setTimeout(() => this.teardown(), 260); this.onClose(this.book); }
   teardown() {
+    this.idle(); clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.marksClear(); this.root.classList.remove('on'); this.stage.replaceChildren();
     if (this.doc) this.doc.destroy(); else this.pages?.destroy(); this.doc = this.pages = this.book = this.src = null; this.lock?.release?.().catch(() => {}); this.lock = null; $('#pubcss').textContent = '';
   }
@@ -143,7 +145,10 @@ export class Reader {
     if (remember) { this.backs.push(this.here()); if (this.backs.length > 10) this.backs.shift(); this.backAge = 0; }
     this.last = Date.now(); await this.view.go(loc); this.showBack();
   }
-  showBack() { this.backBtn.classList.toggle('on', this.backs.length > 0); }
+  showBack() { // birkaç saniye görünür, sonra kendiliğinden gider
+    clearTimeout(this.bk); const on = this.backs.length > 0; this.backBtn.classList.toggle('on', on);
+    if (on) this.bk = setTimeout(() => { this.backs = []; this.backBtn.classList.remove('on'); }, 6000);
+  }
   turn(d) {
     if (this.view instanceof Pager) return this.view.turn(d);
     const b = this.view.box; b.scrollBy({ top: d * (b.clientHeight - 90), behavior: 'smooth' });

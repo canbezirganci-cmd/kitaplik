@@ -130,10 +130,11 @@ export class Library {
 
   // ---- ayarlar
   async settings() {
+    const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('kitaplik-')).pop()?.slice(9, 15);
     const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
     sheet([h('h3.mt', 'Ayarlar'), lightControls(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
       h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
-      h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB`)]);
+      h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB${ver ? `. Sürüm ${ver}, yenileri kendiliğinden gelir.` : ''}`)]);
   }
   async backup() {
     if (!this.books.length) return toast('Yedeklenecek kitap yok');
