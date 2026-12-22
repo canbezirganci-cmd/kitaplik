@@ -7,7 +7,7 @@ const toB = b => b ? new Uint8Array(b) : null;
 export async function makeBackup(onP) {
   const z = new ZipWriter(), books = await db.all('books'); const list = [];
   for (let i = 0; i < books.length; i++) {
-    const { cover, ...b } = books[i]; onP?.(i / books.length); const f = await db.get('files', b.id); if (!f) continue;
+    const { cover: _, ...b } = books[i], cover = await db.getCover(b.id); onP?.(i / books.length); const f = await db.get('files', b.id); if (!f) continue;
     z.add(`kitaplar/${b.id}.${b.type}`, f); if (cover) z.add(`kapaklar/${b.id}`, toB(await cover.arrayBuffer())); list.push({ ...b, coverType: cover?.type });
   }
   z.add('kitaplik.json', JSON.stringify({ v: 1, books: list, notes: await db.all('notes'), stats: await db.get('kv', 'stats'), settings: S }));
@@ -19,7 +19,7 @@ export async function restore(buf, onP) {
   for (const { coverType, ...b } of d.books) {
     onP?.(n++ / d.books.length); const old = have.get(b.id);
     if (!old) { const f = await z.bytes(`kitaplar/${b.id}.${b.type}`); if (!f) continue; await db.put('files', f.slice().buffer, b.id); }
-    if (!old || (b.opened || 0) > (old.opened || 0)) { const c = await z.bytes('kapaklar/' + b.id); await db.put('books', { ...b, cover: c ? new Blob([c], { type: coverType || 'image/jpeg' }) : old?.cover || null }); }
+    if (!old || (b.opened || 0) > (old.opened || 0)) { const c = await z.bytes('kapaklar/' + b.id); if (c) await db.putCover(b.id, new Blob([c], { type: coverType || 'image/jpeg' })); await db.putBook(b); }
   }
   for (const x of d.notes || []) await db.put('notes', x);
   const s = await db.get('kv', 'stats') || {}; for (const [k, v] of Object.entries(d.stats || {})) s[k] = Math.max(s[k] || 0, v); await db.put('kv', s, 'stats');

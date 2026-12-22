@@ -5,7 +5,7 @@ import { indexText, firstWhere, rectAt } from './text.js';
 
 export function geometry(W, H) {
   const cs = getComputedStyle(document.documentElement), n = k => parseFloat(cs.getPropertyValue(k)) || 0;
-  const top = Math.max(n('--st'), 12) + 26, bottom = Math.max(n('--sb') * .7, 8) + 30, wide = Math.max(0, (W - 640) / 2);
+  const top = n('--st') > 0 ? n('--st') + 32 : 38, bottom = Math.max(n('--sb') * .7, 8) + 30, wide = Math.max(0, (W - 640) / 2);
   const mx = Math.round(Math.max(S.mx, wide)); return { mx, top, w: W - 2 * mx, hh: Math.floor(H - top - bottom) };
 }
 function sizeImages(root, w, hh) {

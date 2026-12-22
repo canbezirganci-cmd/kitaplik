@@ -51,13 +51,17 @@ export function lightRGB(warm, dim) { // 6500K → 2000K
   const q = 1 - 0.86 * clamp(dim, 0, 1);
   return [q, clamp(g, 0, 1) * q, clamp(b, 0, 1) * q].map(v => Math.round(v * 255));
 }
-let peek = 0;
+let peek = 0, back = '#0b0a09';
 export function applyLight(preview) {
   if (preview) { peek = Date.now() + 1600; setTimeout(applyLight, 1650); }
   const w = Date.now() < peek ? S.warm : warmNow();
   const [r, g, b] = lightRGB(w, S.dim), el = $('#light');
   el.style.display = r + g + b > 762 ? 'none' : '';
   el.style.backgroundColor = `rgb(${r},${g},${b})`;
+  // iOS ana ekran uygulamasında sayfa ekranın altına kadar uzanmıyor; kalan şerit kâğıtla aynı renge boyanır
+  const c = [1, 3, 5].map((i, k) => Math.round(parseInt(back.slice(i, i + 2), 16) * [r, g, b][k] / 255));
+  document.documentElement.style.backgroundColor = document.body.style.backgroundColor = `rgb(${c})`;
 }
+export function setBack(c = '#0b0a09') { back = c; applyLight(); }
 setInterval(() => S.auto && applyLight(), 30000);
 document.addEventListener('visibilitychange', () => document.hidden || applyLight());

@@ -1,7 +1,7 @@
 // Okuma ekranı: görünüm seçimi, dokunma, işaretler, arama, ayarlar.
 import { $, h, icon, ibtn, sheet, menu, toast, busy, clamp, pct, dur, uid, today, closeSheets, topSheet } from './util.js';
 import * as db from './db.js';
-import { S, save, theme, FONTS, applyLight } from './settings.js';
+import { S, save, theme, FONTS, applyLight, setBack } from './settings.js';
 import { settingsPanel } from './panel.js';
 import { EpubDoc } from './epub.js';
 import { openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
@@ -99,7 +99,7 @@ export class Reader {
     if (rebuild) { if (this.doc && this.doc.hyph !== S.hyph) this.doc.cache.clear(); return this.build(); }
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
-  idle() { this.chrome(false); this.backs = []; this.showBack(); this.sel = null; this.selbar.classList.remove('on'); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
+  idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.sel = null; this.selbar.classList.remove('on'); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
   close() { if (!this.book) return; this.persist(); closeSheets(); this.idle(); this.root.classList.remove('on'); setTimeout(() => this.teardown(), 260); this.onClose(this.book); }
   teardown() {
     this.idle(); clearTimeout(this.sv);
@@ -110,6 +110,7 @@ export class Reader {
   paint() {
     const t = theme(), s = this.root.style; this.root.classList.toggle('dk', !!t.dark);
     for (const [k, v] of Object.entries({ '--paper': t.paper, '--ink': t.ink, '--ff': (FONTS[S.font] || FONTS.literata).f, '--lh': S.lh, '--fw': S.weight, '--al': S.align })) s.setProperty(k, v);
+    if (this.book) setBack(t.paper);
   }
   css() { const n = this.doc.css?.size || 0; if (n !== this.cssN) { this.cssN = n; const t = this.doc.styles(); if ($('#pubcss').textContent !== t) $('#pubcss').textContent = t; } }
 
@@ -130,7 +131,7 @@ export class Reader {
     if (user && this.backs.length && ++this.backAge > 6) { this.backs = []; this.showBack(); }
     clearTimeout(this.sv); this.sv = setTimeout(() => this.persist(), 500); this.wake();
   }
-  persist() { const b = this.book; if (b) return db.put('books', b).catch(e => { console.error(e); toast('Kaydedilemedi, telefonda yer kalmamış olabilir'); }); }
+  persist() { const b = this.book; if (b) return db.putBook(b).catch(e => { console.error(e); toast(e?.name === 'QuotaExceededError' ? 'Kaldığın yer kaydedilemedi: uygulamaya ayrılan yer doldu' : `Kaldığın yer kaydedilemedi (${e?.name || 'hata'})`); }); }
   pctOf(c, o) { return clamp((this.doc.cum[c] + o) / this.doc.total, 0, 1); }
   fromPct(p) {
     if (this.isPage()) return { pg: clamp(Math.round(p * this.pages.n) - 1, 0, this.pages.n - 1) };
@@ -163,16 +164,17 @@ export class Reader {
   foot(ft, c, k, left) {
     const d = this.doc, len = d.ch[c].len, o = k * len, cpm = S.cpm || 1150, m = n => dur(n / cpm); let t = '';
     const pages = this.book.type === 'pdf' ? null : Math.max(1, Math.ceil(d.total / 1300));
-    switch (S.foot % 5) {
+    switch (S.foot % 6) {
       case 0: t = left == null ? `Bölümün bitmesine ${m(len - o)}` : left ? `Bölümde ${left} sayfa kaldı` : 'Bölümün son sayfası'; break;
       case 1: t = `Bölümün bitmesine ${m(len - o)}`; break;
       case 2: t = `Kitabın bitmesine ${m(d.total - d.cum[c] - o)}`; break;
       case 3: t = pages ? `Sayfa ${Math.min(pages, Math.floor((d.cum[c] + o) / 1300) + 1)} / ${pages}` : `PDF sayfası ${Math.min(this.pages.n, Math.round(d.ch[c].pg + k * ((d.ch[c + 1]?.pg ?? this.pages.n) - d.ch[c].pg)) + 1)} / ${this.pages.n}`; break;
+      case 4: t = this.chapTitle({ c, o: o + 1 }) || this.book.title; break;
     }
-    ft.firstChild.textContent = t; ft.lastChild.textContent = S.foot % 5 === 4 ? '' : pct(this.pctOf(c, o));
+    ft.firstChild.textContent = t; ft.lastChild.textContent = S.foot % 6 === 5 ? '' : pct(this.pctOf(c, o));
   }
-  footPage(ft, pg) { ft.firstChild.textContent = S.foot % 5 === 4 ? '' : `${pg + 1} / ${this.pages.n}`; ft.lastChild.textContent = S.foot % 5 === 4 ? '' : pct((pg + 1) / this.pages.n); }
-  cycleFoot() { S.foot = (S.foot + 1) % 5; save(); if (this.view.L) this.view.L.forEach(l => l.at && this.decorate(l)); else this.view.settle(false); }
+  footPage(ft, pg) { ft.firstChild.textContent = S.foot % 6 === 5 ? '' : S.foot % 6 === 4 ? this.chapTitle({ pg }) || this.book.title : `${pg + 1} / ${this.pages.n}`; ft.lastChild.textContent = S.foot % 6 === 5 ? '' : pct((pg + 1) / this.pages.n); }
+  cycleFoot() { S.foot = (S.foot + 1) % 6; save(); if (this.view.L) this.view.L.forEach(l => l.at && this.decorate(l)); else this.view.settle(false); }
 
   // ================= süre ve hız
   track(was, at) {

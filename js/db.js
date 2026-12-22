@@ -30,7 +30,13 @@ export const all = s => tx(s, 'readonly', o => o.getAll());
 export const put = (s, v, k) => tx(s, 'readwrite', o => k === undefined ? o.put(v) : o.put(v, k));
 export const del = (s, k) => tx(s, 'readwrite', o => o.delete(k));
 export const notesOf = id => tx('notes', 'readonly', o => o.index('book').getAll(id));
+// iOS, veritabanından okunan bir Blob'u geri yazarken hata verebiliyor (WebKit 188438, 268037).
+// Bu yüzden kitap kaydı düz veri olarak yazılır, kapak ayrı ve ham bayt olarak durur.
+export function putBook(b) { const { cover, ...plain } = b; return put('books', plain); }
+export async function putCover(id, blob) { return blob ? put('kv', { type: blob.type || 'image/jpeg', buf: await blob.arrayBuffer() }, 'kapak:' + id) : del('kv', 'kapak:' + id); }
+export async function getCover(id) { const c = await get('kv', 'kapak:' + id); return c?.buf ? new Blob([c.buf], { type: c.type }) : null; }
 export async function delBook(id) {
+  await del('kv', 'kapak:' + id);
   for (const n of await notesOf(id)) await del('notes', n.id);
   await del('files', id); await del('texts', id); await del('books', id);
 }

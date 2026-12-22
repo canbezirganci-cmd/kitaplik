@@ -86,6 +86,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(1.6)}
 .lbd{position:absolute;inset:0;overflow:hidden}
 .lhd,.lft{position:absolute;left:0;right:0;font:12.5px/18px var(--ui);color:color-mix(in srgb,var(--ink) 58%,var(--paper));padding:0 26px}
 .lhd{top:calc(max(var(--st),12px) + 1px);text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 60px}
+.sys .lhd{display:none}/* iOS 26 durum çubuğunun altını bulanıklaştırıyor */
+.lft span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:14px}
 .lft{bottom:calc(max(var(--sb)*.7,8px));display:flex;justify-content:space-between;height:28px;align-items:center;font-variant-numeric:tabular-nums}
 .rib{position:absolute;right:22px;top:0;width:17px;height:0;background:#d2452f;clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 8px),0 100%);transition:height .3s var(--spr)}.rib.on{height:calc(max(var(--st),12px) + 22px)}
 .leaf .flow{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--hh);column-width:var(--w);column-gap:var(--gap);column-fill:auto}
@@ -113,6 +115,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(1.6)}
 .vtop,.vbot{position:absolute;left:0;right:0;pointer-events:none;background:linear-gradient(var(--paper) 55%,transparent)}.vtop{top:0;height:calc(max(var(--st),12px) + 16px)}.vbot{bottom:0;height:calc(max(var(--sb)*.7,8px) + 40px);background:linear-gradient(transparent,var(--paper) 45%)}.vbot .lft{pointer-events:auto}
 
 .rtop,.rbot{position:absolute;left:14px;right:14px;z-index:6;transition:transform .42s var(--spr),opacity .22s,visibility 0s .3s;opacity:0;visibility:hidden}
+.sys .rtop{top:calc(var(--st) + 14px)!important}
+.sys .lview{padding-top:calc(var(--st) + 20px)!important}
 .rtop{top:calc(max(var(--st),10px) + 4px);display:flex;justify-content:space-between;transform:translateY(-24px) scale(.96)}
 .rbot{bottom:calc(max(var(--sb),12px) + 2px);transform:translateY(24px) scale(.96)}
 .chrome .rtop,.chrome .rbot{opacity:1;visibility:visible;transform:none;transition:transform .42s var(--spr),opacity .22s}

@@ -4,6 +4,8 @@ import { Library } from './library.js';
 import { Reader } from './reader.js';
 
 applyLight();
+const sys = () => $('#app').classList.toggle('sys', parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) > 0);
+sys(); addEventListener('resize', sys);
 const reader = new Reader(() => lib.refresh());
 const lib = new Library(async (b, loc) => { if (loc) { b.pos = loc; if (b.type === 'pdf') b.mode = 'text'; } await reader.open(b); });
 lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); });

@@ -33,7 +33,23 @@ export class Library {
     this.root.replaceChildren(this.glow, this.view, h('div.dock', this.tabs, h('button.addb.glass', { type: 'button', 'aria-label': 'Kitap ekle', onclick: () => this.file.click() }, icon('plus'))), this.file);
     this.root.addEventListener('dragover', e => e.preventDefault()); this.root.addEventListener('drop', e => { e.preventDefault(); this.add([...e.dataTransfer.files]); });
   }
-  async load() { this.books = await db.all('books'); this.stats = await db.get('kv', 'stats') || {}; }
+  async load() {
+    const L = await db.all('books'); this.covers ||= new Map();
+    for (const b of L) {
+      if (b.cover) { // eski sürümden kalan kayıt: kapağı ayır
+        const old = b.cover; b.cover = null;
+        try { const c = new Blob([await old.arrayBuffer()], { type: old.type }); if (!c.size) throw 0; await db.putCover(b.id, c); this.covers.set(b.id, c); } catch { (this.lost ||= []).push(b); }
+        await db.putBook(b).catch(e => console.error(e));
+      }
+      if (!this.covers.has(b.id)) this.covers.set(b.id, await db.getCover(b.id).catch(() => null)); b.cover = this.covers.get(b.id);
+    }
+    this.books = L; if (this.lost?.length) setTimeout(() => this.redoCovers(), 400); this.stats = await db.get('kv', 'stats') || {}; }
+  async redoCovers() { // okunamayan kapağı kitabın kendisinden yeniden çıkar
+    const L = this.lost.splice(0); for (const { id, type, title } of L) try {
+      const buf = await db.get('files', id), r = type === 'pdf' ? await importPdf(buf, title) : await EpubDoc.import(buf, title), c = await smallCover(r.cover); if (c) { await db.putCover(id, c); this.covers.set(id, c); const b = this.books.find(x => x.id === id); if (b) b.cover = c; }
+    } catch (e) { console.error(e); }
+    if (L.length) this.draw(true);
+  }
   async refresh() { await this.load(); await this.draw(true); }
   go(t) { const same = this.tab === t; this.pages[this.tab] = this.view.scrollTop; this.tab = t; this.draw(); this.view.scrollTop = same ? 0 : this.pages[t] || 0; }
   async draw(keep) {
@@ -90,7 +106,7 @@ export class Library {
       { icon: 'note', label: 'Notlarını paylaş', run: () => this.shareNotes(b) },
       { icon: 'trash', label: 'Sil', danger: true, run: async () => { if (await ask('Kitap silinsin mi?', `“${b.title}” ve içindeki notların bu telefondan silinir.`, 'Sil', true)) { await db.delBook(b.id); this.refresh(); } } }]);
   }
-  async upd(b, x) { Object.assign(b, x); await db.put('books', b); this.refresh(); }
+  async upd(b, x) { Object.assign(b, x); if (x.cover) { await db.putCover(b.id, x.cover); this.covers.set(b.id, x.cover); } await db.putBook(b); this.refresh(); }
   edit(b) {
     const t = h('input', { id: 'kitap-adi', type: 'text' }), a = h('input', { id: 'kitap-yazar', type: 'text', placeholder: 'Yazar' }), f = h('input', { id: 'kitap-kapak', type: 'file', accept: 'image/*' }); t.value = b.title; a.value = b.author || ''; let cv;
     f.addEventListener('change', async () => { cv = await smallCover(f.files[0]); toast(cv ? 'Kapak hazır, Kaydet’e dokun' : 'Bu resim açılamadı'); });
@@ -105,12 +121,12 @@ export class Library {
       try {
         const buf = await f.arrayBuffer(), hd = new TextDecoder('latin1').decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
         const type = hd.includes('%PDF-') ? 'pdf' : hd.startsWith('PK') ? 'epub' : ''; if (!type) throw new Error('EPUB ya da PDF değil');
-        if (type === 'epub' && /\.zip$/i.test(f.name)) { const n = await restore(buf, p => busy(`Yedek yükleniyor ${pct(p)}`)); applyLight(); toast(`Yedekten ${n} kitap yüklendi`); continue; }
+        if (type === 'epub' && /\.zip$/i.test(f.name)) { const n = await restore(buf, p => busy(`Yedek yükleniyor ${pct(p)}`)); applyLight(); this.covers.clear(); toast(`Yedekten ${n} kitap yüklendi`); continue; }
         const id = await sha(buf), had = await db.get('books', id); if (had) { one = had; toast('Bu kitap zaten kitaplığında'); continue; }
         const r = type === 'pdf' ? await importPdf(buf, f.name) : await EpubDoc.import(buf, f.name);
         const b = { id, type, title: r.title, author: r.author, info: r.info, cover: await smallCover(r.cover), added: Date.now(), size: buf.byteLength, pct: 0 };
-        await db.put('files', buf, id); try { await db.put('books', b); } catch (e) { await db.del('files', id); throw e; } ok++; one = b;
-      } catch (e) { console.error(e); bad.push(`${f.name}: ${e?.name === 'QuotaExceededError' ? 'telefonda yer kalmadı' : e.message || 'açılamadı'}`); }
+        await db.put('files', buf, id); try { await db.putCover(id, b.cover); await db.putBook(b); this.covers.set(id, b.cover); } catch (e) { await db.delBook(id); throw e; } ok++; one = b;
+      } catch (e) { console.error(e); bad.push(`${f.name}: ${e?.name === 'QuotaExceededError' ? 'uygulamaya ayrılan yer doldu' : e.message || 'açılamadı'}`); }
     }
     busy(); await this.refresh();
     if (bad.length) sheet([h('h3.mt', bad.length === 1 ? 'Bir dosya eklenemedi' : `${bad.length} dosya eklenemedi`), bad.map(x => h('p.mp', x))]);
