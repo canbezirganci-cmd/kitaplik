@@ -1,1 +1,25 @@
-# kitaplik
+# Kitaplık
+
+iPhone için kişisel EPUB ve PDF okuyucu. Ana ekrana eklenen bir web uygulamasıdır, internetsiz çalışır.
+
+**Adres:** https://canbezirganci-cmd.github.io/kitaplik/
+
+## Kurulum
+1. Adresi iPhone’da Safari ile aç.
+2. Paylaş → Ana Ekrana Ekle.
+3. Ana ekrandaki simgeden aç, **+** ile kitaplarını seç.
+
+Kitaplar, notlar ve kaldığın yer yalnızca cihazda (IndexedDB) durur. Bu depoya kitap dosyası koyma, depo herkese açık.
+
+## Geliştirme
+Derleme adımı yok, düz HTML/CSS/JS. Bir dosyayı değiştirdikten sonra çevrimdışı önbelleği yenile:
+
+```bash
+node tools/build.mjs
+```
+
+- `js/epub.js` EPUB okuma, `js/pdf.js` PDF çizimi ve metne çevirme
+- `js/pager.js` sayfa geçişleri, `js/views.js` sayfalama
+- `js/reader.js` okuma ekranı, `js/library.js` kitaplık, `js/settings.js` tema ve ışık
+
+Üçüncü taraf: [PDF.js](https://github.com/mozilla/pdf.js) (Apache-2.0), [Literata](https://github.com/googlefonts/literata) (OFL-1.1).

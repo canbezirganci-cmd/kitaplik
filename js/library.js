@@ -1,0 +1,142 @@
+// Ana sayfa, kitaplık ve notlar.
+import { $, h, icon, ibtn, sheet, menu, ask, toast, busy, pct, dur, today } from './util.js';
+import * as db from './db.js';
+import { S, save, applyLight } from './settings.js';
+import { lightControls, slider } from './panel.js';
+import { EpubDoc } from './epub.js';
+import { importPdf } from './pdf.js';
+import { makeBackup, restore, shareFile } from './backup.js';
+import { lower } from './text.js';
+import { COLORS } from './reader.js';
+
+const HUES = ['#7a3b2e', '#24506b', '#37593f', '#5b3f73', '#7d5a1e', '#2f3f7a', '#6d2f4d'];
+const urls = new Map();
+export function cover(b, cls = '') {
+  const c = h('div.cover' + (cls ? '.' + cls : ''));
+  if (b.cover) { let u = urls.get(b.id); if (!u || u.b !== b.cover) { if (u) URL.revokeObjectURL(u.u); u = { b: b.cover, u: URL.createObjectURL(b.cover) }; urls.set(b.id, u); } c.append(h('img', { src: u.u, alt: '', decoding: 'async' })); }
+  else { let k = 0; for (const x of b.title) k = (k * 31 + x.charCodeAt(0)) >>> 0; c.classList.add('gen'); c.style.setProperty('--c', HUES[k % HUES.length]); c.append(h('b', b.title), h('span', b.author || '')); }
+  return c;
+}
+async function smallCover(blob) {
+  if (!blob) return null; const u = URL.createObjectURL(blob), i = new Image(); i.src = u;
+  try { await i.decode(); const k = Math.min(1, 640 / (i.naturalHeight || 640)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round((i.naturalWidth || 420) * k)); c.height = Math.max(1, Math.round((i.naturalHeight || 640) * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return await new Promise(r => c.toBlob(r, 'image/jpeg', .86)); } catch { return null; } finally { URL.revokeObjectURL(u); }
+}
+const sha = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+
+export class Library {
+  constructor(open) {
+    this.openBook = open; this.root = $('#lib'); this.tab = 'ana'; this.filter = 'hepsi'; this.q = ''; this.pages = {};
+    this.file = h('input', { id: 'dosya', type: 'file', multiple: true, accept: '.epub,.pdf,.zip,application/epub+zip,application/pdf,application/zip', 'aria-label': 'Kitap dosyası seç' }); this.file.hidden = true;
+    this.file.addEventListener('change', () => { const f = [...this.file.files]; this.file.value = ''; this.add(f); });
+    this.glow = h('canvas.glow', { width: 12, height: 18 }); this.view = h('main.lview'); const T = [['ana', 'home', 'Ana Sayfa'], ['kitaplik', 'books', 'Kitaplık'], ['notlar', 'note', 'Notlar']];
+    this.lens = h('i.lens'); this.tabs = h('nav.tabs.glass', this.lens, T.map(([k, i, l]) => h('button', { type: 'button', 'data-k': k, onclick: () => this.go(k) }, icon(i), h('span', l))));
+    this.root.replaceChildren(this.glow, this.view, h('div.dock', this.tabs, h('button.addb.glass', { type: 'button', 'aria-label': 'Kitap ekle', onclick: () => this.file.click() }, icon('plus'))), this.file);
+    this.root.addEventListener('dragover', e => e.preventDefault()); this.root.addEventListener('drop', e => { e.preventDefault(); this.add([...e.dataTransfer.files]); });
+  }
+  async load() { this.books = await db.all('books'); this.stats = await db.get('kv', 'stats') || {}; }
+  async refresh() { await this.load(); await this.draw(true); }
+  go(t) { const same = this.tab === t; this.pages[this.tab] = this.view.scrollTop; this.tab = t; this.draw(); this.view.scrollTop = same ? 0 : this.pages[t] || 0; }
+  async draw(keep) {
+    const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar'].indexOf(this.tab); this.lens.style.transform = `translateX(${i * 100}%)`; this.tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.k === this.tab); b.setAttribute('aria-current', b.dataset.k === this.tab ? 'page' : 'false'); });
+    this.ambient(); const c = this.tab === 'ana' ? this.home() : this.tab === 'kitaplik' ? this.shelf() : await this.notes(); this.view.replaceChildren(...[c].flat(2).filter(Boolean)); if (keep) this.view.scrollTop = y;
+  }
+  recent() { return this.books.filter(b => b.opened && !b.done).sort((a, b) => b.opened - a.opened); }
+  async ambient() { // son kitabın kapağından yayılan ışık
+    const b = this.recent()[0] || this.books[0], x = this.glow.getContext('2d'); if (this.lit === (b?.id || '-')) return; this.lit = b?.id || '-'; x.fillStyle = '#3b2413'; x.fillRect(0, 0, 12, 18);
+    if (b?.cover) { const u = URL.createObjectURL(b.cover), i = new Image(); i.src = u; try { await i.decode(); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, 12, 18); } catch { /* düz renk kalır */ } URL.revokeObjectURL(u); }
+  }
+  head(t, ...r) { return h('header.lh', h('h1', t), h('div.hr', r)); }
+
+  // ---- ana sayfa
+  home() {
+    const now = this.recent(), last = now[0], isApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad/.test(navigator.userAgent);
+    const out = [this.head('Ana Sayfa', this.ring(), ibtn('gear', 'Ayarlar', () => this.settings(), 'rnd glass'))];
+    if (ios && !isApp) out.push(h('div.card.inst', h('b', 'Önce ana ekrana ekle'), h('p', 'Safari’de Paylaş simgesine, sonra “Ana Ekrana Ekle”ye dokun. Kitaplarını oradan açtığın uygulamaya yükle: Safari’de eklediklerin oraya geçmez.')));
+    if (!this.books.length) return [...out, this.empty()];
+    if (last) out.push(h('button.hero', { type: 'button', onclick: () => this.openBook(last) }, cover(last), h('div.ht', h('small', last.pct > .001 ? 'Kaldığın yer' : 'Yeni başladın'), h('h2', last.title), last.author && h('p', last.author), h('div.bar', h('i', { style: { width: pct(last.pct).slice(1) + '%' } })), h('p.meta', `${pct(last.pct)}${last.time > 6e4 ? ', ' + dur(last.time / 6e4) + ' okudun' : ''}`), h('span.go', 'Devam et'))));
+    const rail = (t, l) => l.length ? h('section', h('h2.st', t), h('div.rail', l.map(b => this.tile(b)))) : null;
+    out.push(rail('Diğer okudukların', now.slice(1, 12)), rail('Sırada bekleyenler', this.books.filter(b => !b.opened).sort((a, b) => b.added - a.added).slice(0, 20)), this.week()); return out;
+  }
+  empty() { return h('div.none', h('div.stackc', h('i'), h('i'), h('i')), h('h2', 'Kitaplığın boş'), h('p', 'iPhone’undaki EPUB ve PDF dosyalarını ekle. Kitapların telefonundan çıkmaz.'), h('button.btn.pri', { type: 'button', onclick: () => this.file.click() }, 'Kitap ekle'), h('button.btn', { type: 'button', onclick: () => this.sample() }, 'Kısa rehberle dene')); }
+  async sample() { try { const r = await fetch('./rehber.epub'); if (!r.ok) throw 0; await this.add([new File([await r.blob()], 'rehber.epub')]); } catch { toast('Rehber indirilemedi, internetini kontrol et'); } }
+  mins(d = today()) { return (this.stats[d] || 0) / 60000; }
+  ring() { const m = this.mins(), k = Math.min(1, m / S.goal), e = h('button.ring', { type: 'button', 'aria-label': `Bugün ${Math.floor(m)} dakika, hedef ${S.goal}`, onclick: () => this.goal(), style: { '--k': k * 360 + 'deg' } }, h('b', String(Math.floor(m))), h('small', String(S.goal))); return e; }
+  goal() { sheet([h('h3.mt', 'Günlük hedef'), h('p.mp', `Bugün ${dur(this.mins())} okudun.`), slider('hedef', 'Hedef', null, S.goal, { min: 5, max: 120, step: 5, fmt: v => v + ' dk', input: v => { S.goal = v; } })], { onclose: () => this.draw(true) }); }
+  week() {
+    const D = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return { n: d.toLocaleDateString('tr', { weekday: 'short' }), m: this.mins(today(d)) }; }), max = Math.max(S.goal, ...D.map(d => d.m)), sum = D.reduce((a, d) => a + d.m, 0); if (sum < 1) return null;
+    return h('section', h('h2.st', 'Bu hafta ' + dur(sum)), h('div.card.week', D.map(d => h('div', h('span', d.m >= 1 ? String(Math.round(d.m)) : ''), h('i' + (d.m >= S.goal ? '.ok' : ''), { style: { height: Math.max(3, d.m / max * 84) + 'px' } }), h('small', d.n)))));
+  }
+  tile(b) { return h('div.tile', h('button.tc', { type: 'button', 'aria-label': b.title, onclick: () => this.openBook(b) }, cover(b)), h('div.tm', h('span', b.done ? 'Bitti' : b.opened ? pct(b.pct) : h('em', 'Yeni')), ibtn('more', b.title + ' seçenekleri', () => this.bookMenu(b)))); }
+
+  // ---- kitaplık
+  shelf() {
+    const list = h('div'), F = { hepsi: 'Hepsi', okunan: 'Okunuyor', yeni: 'Yeni', biten: 'Biten' };
+    const draw = () => {
+      const q = lower(this.q); let L = this.books.filter(b => (!q || lower(b.title + ' ' + (b.author || '')).includes(q)) && (this.filter === 'hepsi' || (this.filter === 'biten' ? b.done : this.filter === 'yeni' ? !b.opened : b.opened && !b.done)));
+      L.sort(S.sort === 'title' ? (a, b) => a.title.localeCompare(b.title, 'tr') : S.sort === 'author' ? (a, b) => (a.author || 'zz').localeCompare(b.author || 'zz', 'tr') : (a, b) => (b.opened || b.added) - (a.opened || a.added));
+      list.className = S.view === 'grid' ? 'grid' : 'rows';
+      list.replaceChildren(...(L.length ? L.map(b => S.view === 'grid' ? h('div.gi', this.tile(b), h('b', b.title), h('small', b.author || '')) : h('div.ri', h('button.rb', { type: 'button', onclick: () => this.openBook(b) }, cover(b), h('span', h('b', b.title), h('small', b.author || 'Yazar yok'), h('em', b.done ? 'Bitti' : b.opened ? pct(b.pct) : 'Yeni'))), ibtn('more', b.title + ' seçenekleri', () => this.bookMenu(b)))) : [h('p.empty', 'Burada kitap yok.')]));
+    };
+    if (!this.books.length) return [this.head('Kitaplık'), this.empty()];
+    const inp = h('input', { id: 'kitap-ara', type: 'search', placeholder: 'Kitap ya da yazar', autocomplete: 'off', 'aria-label': 'Kitaplıkta ara' }); inp.value = this.q; inp.addEventListener('input', () => { this.q = inp.value; draw(); });
+    const seg = h('div.seg', Object.entries(F).map(([k, n]) => h('button' + (k === this.filter ? '.on' : ''), { type: 'button', onclick: e => { this.filter = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); draw(); } }, n))); draw();
+    const so = (k, l) => ({ icon: S.sort === k ? 'check' : 'rows', label: l, run: () => { S.sort = k; save(); draw(); } });
+    return [this.head('Kitaplık', ibtn(S.view === 'grid' ? 'rows' : 'grid', 'Görünümü değiştir', () => { S.view = S.view === 'grid' ? 'list' : 'grid'; save(); this.draw(true); }, 'rnd glass'), ibtn('more', 'Sırala', () => menu('Sırala', [so('recent', 'Son okunan'), so('title', 'Kitap adı'), so('author', 'Yazar')]), 'rnd glass')), h('div.sbox', icon('search'), inp), seg, list];
+  }
+  bookMenu(b) {
+    menu(b.title, [
+      { icon: 'edit', label: 'Adını ve kapağını düzenle', run: () => this.edit(b) },
+      b.done ? { icon: 'undo', label: 'Bitmedi olarak işaretle', run: () => this.upd(b, { done: 0 }) } : { icon: 'check', label: 'Bitti olarak işaretle', run: () => this.upd(b, { done: Date.now(), opened: b.opened || Date.now() }) },
+      { icon: 'note', label: 'Notlarını paylaş', run: () => this.shareNotes(b) },
+      { icon: 'trash', label: 'Sil', danger: true, run: async () => { if (await ask('Kitap silinsin mi?', `“${b.title}” ve içindeki notların bu telefondan silinir.`, 'Sil', true)) { await db.delBook(b.id); this.refresh(); } } }]);
+  }
+  async upd(b, x) { Object.assign(b, x); await db.put('books', b); this.refresh(); }
+  edit(b) {
+    const t = h('input', { id: 'kitap-adi', type: 'text' }), a = h('input', { id: 'kitap-yazar', type: 'text', placeholder: 'Yazar' }), f = h('input', { id: 'kitap-kapak', type: 'file', accept: 'image/*' }); t.value = b.title; a.value = b.author || ''; let cv;
+    f.addEventListener('change', async () => { cv = await smallCover(f.files[0]); toast(cv ? 'Kapak hazır, Kaydet’e dokun' : 'Bu resim açılamadı'); });
+    const s = sheet([h('h3.mt', 'Kitabı düzenle'), h('label.fl', { for: 'kitap-adi' }, 'Ad'), t, h('label.fl', { for: 'kitap-yazar' }, 'Yazar'), a, h('label.btn.wide', { for: 'kitap-kapak' }, 'Fotoğraflardan kapak seç'), f, h('div.acts', h('button.btn', { type: 'button', onclick: () => s.close() }, 'Vazgeç'), h('button.btn.pri', { type: 'button', onclick: () => { this.upd(b, { title: t.value.trim() || b.title, author: a.value.trim(), ...(cv ? { cover: cv } : {}) }); s.close(); } }, 'Kaydet'))]); f.hidden = true;
+  }
+
+  // ---- içe aktarma
+  async add(files) {
+    let ok = 0, one = null; const bad = []; navigator.storage?.persist?.().catch(() => {});
+    for (const [i, f] of files.entries()) {
+      busy(files.length > 1 ? `Ekleniyor ${i + 1} / ${files.length}` : 'Ekleniyor…');
+      try {
+        const buf = await f.arrayBuffer(), hd = new TextDecoder('latin1').decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
+        const type = hd.includes('%PDF-') ? 'pdf' : hd.startsWith('PK') ? 'epub' : ''; if (!type) throw new Error('EPUB ya da PDF değil');
+        if (type === 'epub' && /\.zip$/i.test(f.name)) { const n = await restore(buf, p => busy(`Yedek yükleniyor ${pct(p)}`)); applyLight(); toast(`Yedekten ${n} kitap yüklendi`); continue; }
+        const id = await sha(buf), had = await db.get('books', id); if (had) { one = had; toast('Bu kitap zaten kitaplığında'); continue; }
+        const r = type === 'pdf' ? await importPdf(buf, f.name) : await EpubDoc.import(buf, f.name);
+        const b = { id, type, title: r.title, author: r.author, info: r.info, cover: await smallCover(r.cover), added: Date.now(), size: buf.byteLength, pct: 0 };
+        await db.put('files', buf, id); try { await db.put('books', b); } catch (e) { await db.del('files', id); throw e; } ok++; one = b;
+      } catch (e) { console.error(e); bad.push(`${f.name}: ${e?.name === 'QuotaExceededError' ? 'telefonda yer kalmadı' : e.message || 'açılamadı'}`); }
+    }
+    busy(); await this.refresh();
+    if (bad.length) sheet([h('h3.mt', bad.length === 1 ? 'Bir dosya eklenemedi' : `${bad.length} dosya eklenemedi`), bad.map(x => h('p.mp', x))]);
+    else if (ok === 1) toast(`“${one.title}” eklendi`, { label: 'Oku', run: () => this.openBook(one) }); else if (ok) toast(`${ok} kitap eklendi`);
+  }
+
+  // ---- notlar
+  async notes() {
+    const N = (await db.all('notes')).filter(n => n.type === 'hl'), by = this.books.map(b => [b, N.filter(n => n.book === b.id).sort((a, c) => a.pct - c.pct)]).filter(x => x[1].length).sort((a, b) => Math.max(...b[1].map(n => n.at)) - Math.max(...a[1].map(n => n.at)));
+    return [this.head('Notlar'), by.length ? by.map(([b, L]) => h('section.nb', h('div.nh', cover(b), h('div', h('h2', b.title), h('small', `${L.length} alıntı`)), ibtn('share', 'Notları paylaş', () => this.shareNotes(b))), L.map(n => h('button.nq', { type: 'button', style: { '--c': COLORS[n.color] }, onclick: () => this.openBook(b, { c: n.c, o: n.s }) }, h('p', n.text), n.note && h('em', n.note), h('small', [n.title, pct(n.pct)].filter(Boolean).join(', ')))))) : h('div.none', h('h2', 'Henüz notun yok'), h('p', 'Okurken bir cümleye basılı tut ve renk seç. Altını çizdiğin her şey burada toplanır.'))];
+  }
+  async shareNotes(b) {
+    const L = (await db.notesOf(b.id)).filter(n => n.type === 'hl').sort((a, c) => a.pct - c.pct); if (!L.length) return toast('Bu kitapta notun yok');
+    const text = `${b.title}${b.author ? ' (' + b.author + ')' : ''}\n\n` + L.map(n => `“${n.text}”${n.note ? '\n→ ' + n.note : ''}\n${pct(n.pct)}`).join('\n\n');
+    if (navigator.share) navigator.share({ text }).catch(() => {}); else navigator.clipboard?.writeText(text).then(() => toast('Notlar kopyalandı'));
+  }
+
+  // ---- ayarlar
+  async settings() {
+    const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
+    sheet([h('h3.mt', 'Ayarlar'), lightControls(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
+      h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
+      h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB`)]);
+  }
+  async backup() {
+    if (!this.books.length) return toast('Yedeklenecek kitap yok');
+    try { busy('Yedek hazırlanıyor…'); const f = await makeBackup(p => busy(`Yedek hazırlanıyor ${pct(p)}`)); busy(); const s = sheet([h('h3.mt', 'Yedek hazır'), h('p.mp', `${f.name}, ${Math.max(1, Math.round(f.size / 1048576))} MB. Açılan pencereden “Dosyalara Kaydet”i seç.`), h('div.acts', h('button.btn.pri', { type: 'button', onclick: async () => { if (await shareFile(f)) s.close(); } }, 'Kaydet'))]); } catch (e) { console.error(e); busy(); toast('Yedek alınamadı'); }
+  }
+}

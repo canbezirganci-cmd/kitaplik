@@ -1,0 +1,4 @@
+*.epub
+*.pdf
+!rehber.epub
+.DS_Store

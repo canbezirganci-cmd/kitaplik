@@ -1,0 +1,33 @@
+# Hoş geldin
+Bu kısa kitap, uygulamayı denemen için burada. Bitince silebilirsin.
+
+Sayfayı çevirmek için ekranın sağına dokun ya da sola doğru kaydır. Geri dönmek için sol kenara dokun. Ortaya bir kez dokunursan menü açılır; bir daha dokunursan kapanır ve yazıyla baş başa kalırsın.
+
+Sayfanın altındaki küçük yazıya dokunursan sırayla kalan sayfayı, bölümün ve kitabın bitmesine kalan süreyi gösterir. Süre, senin okuma hızına göre zamanla kendini ayarlar.
+
+# Işığı ayarla
+Menüdeki güneş simgesi ışığı açar. *Renk ısısı* çubuğunu sağa çektikçe ekran beyazdan mum ışığına döner. *Parlaklık* ise telefonun en kısık ayarından da karanlığa iner; gece yatakta okurken işine yarar.
+
+Okurken menü açmadan da ayarlayabilirsin: parmağını ekranın sol kenarında yukarı aşağı kaydırırsan parlaklık, sağ kenarında kaydırırsan ısı değişir.
+
+Akşam kendiliğinden ısınmasını istersen aynı yerden saat aralığı seç. Geçiş bir anda olmaz, kırk dakikaya yayılır.
+
+# Yazıyı kendine göre yap
+*Aa* simgesinde yazı boyutu, font, kalınlık, satır aralığı ve kenar boşluğu var. Panel açıkken arkadaki sayfa anında değişir, beğendiğin yerde bırak.
+
+Sayfa geçişi için dört seçenek bulursun: kaydırma, kâğıt gibi kıvrılma, animasyonsuz anında geçiş ve aşağı doğru akan dikey okuma.
+
+# Altını çiz, not al
+Bir kelimeye basılı tut, uçlarından çekip cümleyi seç, alttan renk seç. Altını çizdiğin yere dokununca not yazabilir, rengini değiştirebilir ya da silebilirsin. Hepsi ana ekrandaki Notlar sekmesinde toplanır.
+
+Kitaplardaki dipnotlar da sayfadan çıkmadan açılır.[1] Denemek için küçük sayıya dokun.
+
+# PDF kitaplar
+PDF açarken iki seçenek sorulur. *Metin modu* sayfadaki yazıyı alıp ekranına göre yeniden dizer; roman ve düz yazı için en rahatı budur. *Sayfa modu* sayfanın aslını gösterir, iki parmakla yakınlaşırsın; resimli ve tablolu kitaplarda bunu kullan.
+
+Taranmış, yani sayfaları fotoğraf olan PDF’lerde metin modu çalışmaz.
+
+# Kitapların sende kalır
+Eklediğin dosyalar hiçbir yere yüklenmez, sadece bu telefonda durur. Bunun bir bedeli var: uygulamayı ana ekrandan silersen kitapların ve notların da gider. Ana sayfadaki ayarlardan arada bir yedek al ve Dosyalar uygulamasına kaydet.
+
+İyi okumalar.
