@@ -48,6 +48,16 @@ export function rectAt(ix, o) {
     }
   return null;
 }
+export function lastRect(ix) {
+  for (let i = ix.nodes.length - 1; i >= 0; i--) { const t = ix.nodes[i]; if (!t.data.trim()) continue; const r = rects(t, 0, t.data.length); if (r.length) return r[r.length - 1]; }
+  return null;
+}
+// Aralığın satır satır kutuları (yalnız yazı, blok kutuları değil)
+export function lineRects(ix, s, e) {
+  const a = locate(ix, s), b = locate(ix, Math.max(s, e - 1)), out = []; if (!a || !b) return out;
+  for (let i = a.i; i <= b.i; i++) { const t = ix.nodes[i]; out.push(...rects(t, i === a.i ? Math.min(a.off, t.data.length) : 0, i === b.i ? Math.min(b.off + 1, t.data.length) : t.data.length)); }
+  return out.filter(r => r.width > .5);
+}
 // test(rect) metin boyunca false→true döner; true olan ilk karakteri bulur
 export function firstWhere(ix, test) {
   const last = i => { for (; i >= 0; i--) { const n = ix.nodes[i], r = n.data.length ? rects(n, 0, n.data.length) : []; if (r.length) return r[r.length - 1]; } return null; };

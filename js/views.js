@@ -1,7 +1,7 @@
 // Bölüm/sayfa içeriğini yapraklara dizen kaynaklar ve dikey akış görünümleri.
 import { h, clamp } from './util.js';
 import { S, theme } from './settings.js';
-import { indexText, firstWhere, rectAt } from './text.js';
+import { indexText, firstWhere, rectAt, lastRect } from './text.js';
 
 export function geometry(W, H) {
   const cs = getComputedStyle(document.documentElement), n = k => parseFloat(cs.getPropertyValue(k)) || 0;
@@ -22,19 +22,19 @@ function fontRatio(flow, ix, doc) {
   return doc.ratio || 1;
 }
 function mount(host, master, doc, w, hh) {
-  const end = h('i.fin'), flow = h('div.flow.pub', master.cloneNode(true), end);
-  host.replaceChildren(flow); flow.style.fontSize = S.size + 'px';
+  const flow = h('div.flow.pub', master.cloneNode(true));
+  const mk = h('div.mks'); host.replaceChildren(mk, flow); flow.style.fontSize = S.size + 'px';
   sizeImages(flow, w, hh);
   const ix = indexText(flow), r = fontRatio(flow, ix, doc); if (Math.abs(r - 1) > .03) flow.style.fontSize = (S.size / r).toFixed(2) + 'px';
-  return { flow, end, ix };
+  return { flow, ix, mk };
 }
 
 export class TextSource {
-  constructor(R, el) { this.R = R; this.el = el; this.v = 1; this.count = new Map(); }
-  reset() { this.v++; this.count.clear(); }
+  constructor(R, el) { this.R = R; this.el = el; this.v = 1; }
+  reset() { this.v++; }
   async step({ c, p }, d) {
     const n = this.R.doc.n;
-    if (d > 0) return p + 1 < (this.count.get(c) || 1) ? { c, p: p + 1 } : c + 1 < n ? { c: c + 1, p: 0 } : null;
+    if (d > 0) return p + 1 < (this.R.view.cur.pages || 1) ? { c, p: p + 1, fwd: true } : c + 1 < n ? { c: c + 1, p: 0 } : null;
     return p > 0 ? { c, p: p - 1 } : c > 0 ? { c: c - 1, p: 1e9 } : null;
   }
   async fill(leaf, loc, live) {
@@ -45,16 +45,23 @@ export class TextSource {
       leaf.body.className = 'lbd txt';
       const st = leaf.body.style; st.setProperty('--w', g.w + 'px'); st.setProperty('--hh', g.hh + 'px'); st.setProperty('--gap', 2 * g.mx + 'px'); st.setProperty('--x', g.mx + 'px'); st.setProperty('--y', g.top + 'px');
       Object.assign(leaf, mount(leaf.body, master, doc, g.w, g.hh), { c, v: this.v });
-      leaf.pages = Math.max(1, Math.floor((leaf.end.getBoundingClientRect().left - leaf.flow.getBoundingClientRect().left + 2) / W) + 1);
-      this.count.set(c, leaf.pages); leaf.W = W; this.R.marksSoon();
+      leaf.W = W; leaf.pages = this.measure(leaf); this.R.marksSoon();
     }
     let p = loc.p; if (loc.o != null) { const r = loc.o > 0 && rectAt(leaf.ix, loc.o); p = r ? this.col(leaf, r) : loc.o > 0 ? leaf.pages - 1 : 0; }
+    if (loc.fwd && p >= leaf.pages && c + 1 < doc.n) return this.fill(leaf, { c: c + 1, p: 0 }, live); // ileri giderken asla aynı sayfaya düşme
     p = clamp(p || 0, 0, leaf.pages - 1);
-    leaf.flow.style.transform = `translate(${-p * W}px,0)`;
+    leaf.flow.style.transform = leaf.mk.style.transform = `translate(${-p * W}px,0)`;
     leaf.at = { c, p }; this.R.decorate(leaf);
     return { c, p, o: loc.o };
   }
-  col(leaf, r) { return Math.floor((r.left - leaf.flow.getBoundingClientRect().left + 1) / leaf.W); }
+  // Sayfa sayısı gerçek son yazıdan ve son resimden bulunur; sona konan boş bir işaret WebKit'te fazladan sütun açıyor.
+  measure(leaf) {
+    let m = 0; const im = leaf.flow.querySelectorAll('img');
+    if (im.length) m = this.col(leaf, im[im.length - 1].getBoundingClientRect());
+    const r = lastRect(leaf.ix); return Math.max(1, m + 1, r ? this.col(leaf, r) + 1 : 1);
+  }
+  // Ekran o an ölçekli bir animasyondaysa bile doğru sütunu verir
+  col(leaf, r) { const f = leaf.flow.getBoundingClientRect(), k = f.width / leaf.flow.offsetWidth || 1; return Math.floor(((r.left - f.left) / k + 1) / leaf.W); }
   start(leaf, p) { return p <= 0 ? 0 : p >= leaf.pages ? leaf.ix.total : firstWhere(leaf.ix, r => this.col(leaf, r) >= p); }
 }
 

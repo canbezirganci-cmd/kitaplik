@@ -7,10 +7,9 @@ import { EpubDoc } from './epub.js';
 import { openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
 import { Pager } from './pager.js';
 import { TextSource, PageSource, ScrollText, ScrollPages } from './views.js';
-import { makeRange, offsetOf, plain, tidy, lower } from './text.js';
+import { makeRange, offsetOf, lineRects, plain, tidy, lower } from './text.js';
 
 export const COLORS = { sari: '#ffd23f', yesil: '#6fd08c', mavi: '#6db3ff', pembe: '#ff8fb1' };
-const HL = typeof Highlight !== 'undefined' && CSS.highlights;
 
 export class Reader {
   constructor(onClose) {
@@ -84,7 +83,7 @@ export class Reader {
   async build() {
     this.view?.destroy?.(); this.zoomK = 1; const pg = this.isPage(), sc = S.turn === 'scroll';
     if (!pg) this.doc.hyph = S.hyph;
-    this.marksClear(); const settle = (at, u) => this.settled(at, u);
+    const settle = (at, u) => this.settled(at, u);
     if (sc) this.view = pg ? new ScrollPages(this.stage, this, settle) : new ScrollText(this.stage, this, settle);
     else {
       this.src = pg ? new PageSource(this, this.stage) : new TextSource(this, this.stage);
@@ -103,7 +102,7 @@ export class Reader {
   close() { if (!this.book) return; this.persist(); closeSheets(); this.idle(); this.root.classList.remove('on'); setTimeout(() => this.teardown(), 260); this.onClose(this.book); }
   teardown() {
     this.idle(); clearTimeout(this.sv);
-    this.view?.destroy?.(); this.view = null; this.marksClear(); this.root.classList.remove('on'); this.stage.replaceChildren();
+    this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
     if (this.doc) this.doc.destroy(); else this.pages?.destroy(); this.doc = this.pages = this.book = this.src = null; this.lock?.release?.().catch(() => {}); this.lock = null; $('#pubcss').textContent = '';
   }
   fonts() { const f = S.font === 'literata' ? ['', 'italic '].map(x => document.fonts.load(`${x}${S.weight} 18px Literata`, 'aşğıİ')) : []; return Promise.race([Promise.allSettled(f), new Promise(r => setTimeout(r, 2500))]); }
@@ -316,15 +315,18 @@ export class Reader {
     let gone = false; const s = sheet([h('blockquote.q', { style: { '--c': COLORS[n.color] } }, n.text), dots, ta, h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { onclose: () => { if (!gone) { n.note = ta.value.trim(); db.put('notes', n); } } });
     if (focus) setTimeout(() => ta.focus({ preventScroll: true }), 60);
   }
-  marksClear() { if (HL) for (const k of [...Object.keys(COLORS).map(k => 'hl-' + k), 'hl-ara', 'hl-not']) CSS.highlights.delete(k); }
   marksSoon() { clearTimeout(this.mt); this.mt = setTimeout(() => this.marks(), 0); }
+  // Altı çizili yerler yazının altına kendimiz çizilir: WebKit'in CSS Highlight desteği
+  // birden çok aralıkta aradaki bütün metni boyuyor.
   marks() {
-    if (!HL || !this.book || this.isPage()) return; const by = {};
-    for (const l of this.leaves()) if (l.ix && l.c != null) {
-      for (const n of this.notes) if (n.type === 'hl' && n.c === l.c) { const r = makeRange(l.ix, n.s, n.e); if (r) { (by['hl-' + n.color] ||= []).push(r); if (n.note) (by['hl-not'] ||= []).push(r); } }
-      if (this.found?.c === l.c) { const r = makeRange(l.ix, this.found.o, this.found.e); if (r) (by['hl-ara'] ||= []).push(r); }
+    if (!this.book || this.isPage()) return;
+    for (const l of this.leaves()) if (l.mk && l.ix && l.c != null) {
+      const o = l.mk.getBoundingClientRect(), k = l.flow.getBoundingClientRect().width / l.flow.offsetWidth || 1, out = [];
+      const draw = (s, e, cls, c) => { for (const r of lineRects(l.ix, s, e)) out.push(h('i' + cls, { style: { left: (r.left - o.left) / k + 'px', top: (r.top - o.top) / k + 'px', width: r.width / k + 'px', height: r.height / k + 'px', '--c': c } })); };
+      for (const n of this.notes) if (n.type === 'hl' && n.c === l.c) draw(n.s, n.e, n.note ? '.not' : '', COLORS[n.color]);
+      if (this.found?.c === l.c) draw(this.found.o, this.found.e, '.ara', '');
+      l.mk.replaceChildren(...out);
     }
-    this.marksClear(); for (const [k, r] of Object.entries(by)) CSS.highlights.set(k, new Highlight(...r));
   }
 
   // ================= içindekiler / arama

@@ -29,8 +29,8 @@ export class Pager {
     const g = this.gen, l = this.L[i], from = this.cur.loc, rq = ++l.req, live = () => g === this.gen && rq === l.req; l.loc = null; l.ok = false;
     return this.ready[i] = (async () => {
       const n = await this.src.step(from, i - 1); if (!live()) return;
-      if (!n) { l.end = l.ok = true; return; }
-      l.end = false; const r = await this.src.fill(l, n, live); if (!live() || !r) return;
+      if (!n) { l.ok = true; return; }
+      const r = await this.src.fill(l, n, live); if (!live() || !r) return;
       l.loc = r; l.ok = true;
     })().catch(e => { console.error(e); });
   }
@@ -85,7 +85,7 @@ export class Pager {
       if (!still && !this.pending) await this.animate(dir, from, 1, (this.mode === 'curl' ? 460 : 300) * (1 - from * .6));
       if (g !== this.gen) return;
       const L = this.L; if (dir > 0) L.push(L.shift()); else L.unshift(L.pop());
-      const keep = 1 - dir; this.L[keep].ok = true; this.L[keep].end = false; this.ready[keep] = null;
+      const keep = 1 - dir; this.L[keep].ok = true; this.ready[keep] = null;
       this.rest(); this.prep(dir + 1); this.onSettle(this.cur, true);
     }).catch(e => console.error(e));
   }
