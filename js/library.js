@@ -1,5 +1,6 @@
 // Ana sayfa, kitaplık ve notlar.
 import { $, h, icon, ibtn, sheet, menu, ask, toast, busy, pct, dur, today } from './util.js';
+import { liquidTabs } from './liquid.js';
 import * as db from './db.js';
 import { S, save, applyLight } from './settings.js';
 import { lightControls, slider } from './panel.js';
@@ -29,7 +30,7 @@ export class Library {
     this.file = h('input', { id: 'dosya', type: 'file', multiple: true, accept: '.epub,.pdf,.zip,application/epub+zip,application/pdf,application/zip', 'aria-label': 'Kitap dosyası seç' }); this.file.hidden = true;
     this.file.addEventListener('change', () => { const f = [...this.file.files]; this.file.value = ''; this.add(f); });
     this.glow = h('canvas.glow', { width: 12, height: 18 }); this.view = h('main.lview'); const T = [['ana', 'home', 'Ana Sayfa'], ['kitaplik', 'books', 'Kitaplık'], ['notlar', 'note', 'Notlar']];
-    this.lens = h('i.lens'); this.tabs = h('nav.tabs.glass', this.lens, T.map(([k, i, l]) => h('button', { type: 'button', 'data-k': k, onclick: () => this.go(k) }, icon(i), h('span', l))));
+    this.tabs = h('nav.tabs.glass'); this.dock = liquidTabs(this.tabs, T, k => this.go(k));
     this.root.replaceChildren(this.glow, this.view, h('div.dock', this.tabs, h('button.addb.glass', { type: 'button', 'aria-label': 'Kitap ekle', onclick: () => this.file.click() }, icon('plus'))), this.file);
     this.root.addEventListener('dragover', e => e.preventDefault()); this.root.addEventListener('drop', e => { e.preventDefault(); this.add([...e.dataTransfer.files]); });
   }
@@ -51,9 +52,12 @@ export class Library {
     if (L.length) this.draw(true);
   }
   async refresh() { await this.load(); await this.draw(true); }
-  go(t) { const same = this.tab === t; this.pages[this.tab] = this.view.scrollTop; this.tab = t; this.draw(); this.view.scrollTop = same ? 0 : this.pages[t] || 0; }
+  go(t) {
+    const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
+    this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 26}px)` }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+  }
   async draw(keep) {
-    const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar'].indexOf(this.tab); this.lens.style.transform = `translateX(${i * 100}%)`; this.tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.k === this.tab); b.setAttribute('aria-current', b.dataset.k === this.tab ? 'page' : 'false'); });
+    const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar'].indexOf(this.tab); this.dock.select(i);
     this.ambient(); const c = this.tab === 'ana' ? this.home() : this.tab === 'kitaplik' ? this.shelf() : await this.notes(); this.view.replaceChildren(...[c].flat(2).filter(Boolean)); if (keep) this.view.scrollTop = y;
   }
   recent() { return this.books.filter(b => b.opened && !b.done).sort((a, b) => b.opened - a.opened); }

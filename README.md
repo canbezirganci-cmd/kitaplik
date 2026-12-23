@@ -19,6 +19,7 @@ node tools/build.mjs
 ```
 
 - `js/epub.js` EPUB okuma, `js/pdf.js` PDF çizimi ve metne çevirme
+- `js/liquid.js` sürüklenebilir cam sekme çubuğu
 - `js/pager.js` sayfa geçişleri, `js/views.js` sayfalama
 - `js/reader.js` okuma ekranı, `js/library.js` kitaplık, `js/settings.js` tema ve ışık
 
