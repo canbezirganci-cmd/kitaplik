@@ -51,12 +51,13 @@ export class TextSource {
       Object.assign(leaf, mount(leaf.body, master, doc, g.w, g.hh), { c, v: this.v });
       leaf.W = W; leaf.pages = this.measure(leaf); this.R.marksSoon();
     }
-    let p = loc.p; if (loc.o != null) { const r = loc.o > 0 && rectAt(leaf.ix, loc.o); p = r ? this.col(leaf, r) : loc.o > 0 ? leaf.pages - 1 : 0; }
+    let p = loc.p; const pic = loc.img != null && leaf.flow.querySelectorAll('img')[loc.img];
+    if (pic) p = this.col(leaf, pic.getBoundingClientRect()); else if (loc.o != null) { const r = loc.o > 0 && rectAt(leaf.ix, loc.o); p = r ? this.col(leaf, r) : loc.o > 0 ? leaf.pages - 1 : 0; }
     if (loc.fwd && p >= leaf.pages && c + 1 < doc.n) return this.fill(leaf, { c: c + 1, p: 0 }, live); // ileri giderken asla aynı sayfaya düşme
     p = clamp(p || 0, 0, leaf.pages - 1);
     leaf.flow.style.transform = leaf.mk.style.transform = `translate(${-p * W}px,0)`;
     leaf.at = { c, p }; this.R.decorate(leaf);
-    return { c, p, o: loc.o };
+    return { c, p, o: pic ? null : loc.o };
   }
   // Sayfa sayısı gerçek son yazıdan ve son resimden bulunur; sona konan boş bir işaret WebKit'te fazladan sütun açıyor.
   measure(leaf) {
@@ -96,13 +97,13 @@ export class ScrollText {
     const W = this.root.clientWidth, g = geometry(W, this.root.clientHeight), el = h('section.vch.txt'), it = { c, el };
     el.style.padding = `0 ${g.mx}px`; it.build = () => Object.assign(it, mount(el, m, this.R.doc, g.w, g.hh)); return it;
   }
-  async go({ c, o }) {
+  async go({ c, o, img }) {
     const g = ++this.gen; this.mute = true; const it = await this.make(c); if (g !== this.gen) return;
     this.box.replaceChildren(it.el); it.build(); this.items = [it]; this.R.marks();
     await this.fillDown(g); if (g !== this.gen) return;
-    const r = o > 0 && rectAt(it.ix, o), top = this.box.getBoundingClientRect().top + this.pad();
+    const r = img != null && it.flow.querySelectorAll('img')[img]?.getBoundingClientRect() || o > 0 && rectAt(it.ix, o), top = this.box.getBoundingClientRect().top + this.pad();
     this.box.scrollTop += r ? r.top - top - 4 : it.el.getBoundingClientRect().top - top;
-    this.anchor = o; setTimeout(() => { this.mute = false; }, 60); this.settle(false);
+    this.anchor = img != null ? 0 : o; setTimeout(() => { this.mute = false; }, 60); this.settle(false);
   }
   pad() { return parseFloat(getComputedStyle(this.box).paddingTop) || 0; }
   async fillDown(g) {

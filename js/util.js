@@ -46,6 +46,8 @@ const P = {
   grid: '<rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/>',
   rows: '<path d="M4.5 7h15M4.5 12h15M4.5 17h9"/>',
   undo: '<path d="M8.5 5 4.5 9l4 4M5 9h9a5 5 0 0 1 0 10h-3"/>',
+  image: '<rect x="4" y="5" width="16" height="14" rx="2.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4 3 2.6 3-3.1L20 17"/>',
+  what: '<circle cx="12" cy="12" r="8"/><path d="M9.7 9.8a2.4 2.4 0 1 1 3.3 2.3c-.7.3-1 .8-1 1.6"/><path d="M12 16.4h.01" stroke-width="2.4"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
   page: '<path d="M7 3.5h7l4.5 4.5V19A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M14 3.5V8h4.5"/>',
   text: '<path d="M4.5 6h15M4.5 10h15M4.5 14h15M4.5 18h9"/>',
@@ -74,13 +76,18 @@ export function sheet(content, { dim = true, cls = '', onclose } = {}) {
       setTimeout(() => wrap.remove(), 340);
       onclose?.();
     },
+    morph(fn) { // içerik değişince panel yeni boyuna yaylanarak uzar
+      const a = panel.offsetHeight; fn(); const b = panel.offsetHeight; if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+      if (Math.abs(a - b) > 2) panel.animate([{ height: a + 'px' }, { height: b + 'px' }], { duration: 420, easing: 'cubic-bezier(.3,1.25,.4,1)' });
+      panel.lastChild.lastElementChild?.animate([{ opacity: 0, transform: 'scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    },
   };
   wrap.addEventListener('click', e => { if (e.target === wrap) api.close(); });
   // Tutamaçtan aşağı çekince kapanır
   let y0 = null, dy = 0;
   const grab = panel.firstChild;
   grab.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
-  grab.addEventListener('touchmove', e => { e.preventDefault(); dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = `translateY(${dy}px)`; }, { passive: false });
+  grab.addEventListener('touchmove', e => { e.preventDefault(); dy = e.touches[0].clientY - y0; panel.style.transform = dy > 0 ? `translateY(${dy}px)` : `translateY(${-14 * (1 - 1 / (-dy / 60 + 1))}px) scaleY(${1 + .03 * (1 - 1 / (-dy / 90 + 1))})`; }, { passive: false });
   const end = () => { panel.style.transition = ''; if (dy > 70) api.close(); else panel.style.transform = ''; };
   grab.addEventListener('touchend', end); grab.addEventListener('touchcancel', end);
   $('#toast').classList.remove('on');

@@ -211,6 +211,16 @@ export class EpubDoc {
     return this.urls.get(p);
   }
   styles() { return [...this.css.values()].join('\n'); }
+  async *pictures() {
+    for (let c = 0; c < this.n; c++) {
+      const { s, p } = this.ch[c], root = (await this.parts(s))[p], L = [...root.querySelectorAll('img[data-src]')]; if (!L.length) continue; const ix = indexText(root); let k = 0;
+      for (const i of L) {
+        const u = await this.url(i.dataset.src); if (!u) continue; const img = k++; if (u.w < 90 || u.h < 90) continue;
+        const w = ix.nodes.findIndex(n => i.compareDocumentPosition(n) & 4), cap = i.closest('figure')?.querySelector('figcaption')?.textContent || i.alt || '', full = async () => u.url;
+        yield { c, o: w < 0 ? ix.total : ix.at[w], img, w: u.w, h: u.h, cap: cap.replace(/\s+/g, ' ').trim(), small: full, full };
+      }
+    }
+  }
   async rawText(c) { const { s, p } = this.ch[c]; return (await this.parts(s))[p].textContent; }
   async target(to, c) { // iç bağlantı → {c, o, el}
     const [f, id] = split(to); let s = f ? this.info.spine.findIndex(x => x === f || this.zip.find(x) === this.zip.find(f)) : this.ch[c].s;

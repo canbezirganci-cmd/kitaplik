@@ -21,7 +21,7 @@ writeFileSync('rehber.epub', Buffer.from(await z.blob().arrayBuffer()));
 
 // ---- çevrimdışı önbellek
 const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
-const list = ['index.html', 'manifest.webmanifest', 'rehber.epub', ...['css', 'js', 'fonts', 'icons'].flatMap(walk), 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'].filter(f => existsSync(f) && !/LICENSE/.test(f)).map(f => f.replaceAll('\\', '/')).sort();
+const list = ['index.html', 'manifest.webmanifest', 'rehber.epub', ...['css', 'js', 'fonts', 'icons'].flatMap(walk), 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'].filter(f => existsSync(f) && !/LICENSE|acilis-/.test(f)).map(f => f.replaceAll('\\', '/')).sort();
 const hash = createHash('sha256'); for (const f of list) hash.update(f).update(readFileSync(f)); hash.update(readFileSync('tools/sw.src.js'));
 writeFileSync('sw.js', readFileSync('tools/sw.src.js', 'utf8').replace('__V__', hash.digest('hex').slice(0, 10)).replace('__LIST__', JSON.stringify(['./', ...list])));
 console.log(list.length + ' dosya');

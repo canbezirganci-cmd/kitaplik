@@ -1,12 +1,13 @@
 // Işık + yazı + düzen + geçiş ayarları (okurken canlı önizlemeli).
 import { $, h, icon, sheet, clamp, pct } from './util.js';
+import { liquidRange, liquidSeg } from './liquid.js';
 import { S, save, THEMES, FONTS, TURNS, applyLight, nightLevel } from './settings.js';
 
 export function slider(id, label, ic, val, { min = 0, max = 100, step = 1, cls = '', fmt = v => '%' + v, input, change }) {
-  const out = h('output', fmt(val)), r = h('input' + (cls ? '.' + cls : ''), { id, type: 'range', min: String(min), max: String(max), step: String(step), 'aria-label': label });
-  const fill = () => r.style.setProperty('--v', (r.value - min) / (max - min) * 100 + '%'); r.value = val; fill();
-  r.addEventListener('input', () => { out.textContent = fmt(+r.value); fill(); input?.(+r.value); }); r.addEventListener('change', () => { save(); change?.(+r.value); });
-  return h('div.ctl', h('label', { for: id }, ic && icon(ic), h('span', label), out), r);
+  const out = h('output', fmt(val)), r = h('input', { id, type: 'range', min: String(min), max: String(max), step: String(step), 'aria-label': label });
+  r.value = val;
+  r.addEventListener('input', () => { out.textContent = fmt(+r.value); input?.(+r.value); }); r.addEventListener('change', () => { save(); change?.(+r.value); });
+  return h('div.ctl', h('label', { for: id }, ic && icon(ic), h('span', label), out), liquidRange(r, cls));
 }
 export function toggle(id, label, sub, on, cb) {
   const i = h('input', { id, type: 'checkbox', role: 'switch' }); i.checked = on; i.addEventListener('change', () => { cb(i.checked); save(); });
@@ -35,7 +36,7 @@ export function settingsPanel(R, start) {
       pick('fonts', FONTS, S.font, k => { S.font = k; re(); }, v => [h('b', { style: { 'font-family': v.f } }, 'Aa'), h('span', v.n)]),
       slider('kalin', 'Kalınlık', null, S.weight, { min: 300, max: 700, step: 50, fmt: v => v < 400 ? 'İnce' : v === 400 ? 'Normal' : v < 600 ? 'Dolgun' : 'Kalın', input: v => { S.weight = v; re(0, 140); } })]],
     duzen: ['Düzen', () => [
-      pdf && h('div.seg2', h('span', 'PDF görünümü'), pick('seg', { text: 'Metin', page: 'Sayfa' }, R.book.mode, k => R.setMode(k), v => v)),
+      pdf && h('div.seg2', h('span', 'PDF görünümü'), liquidSeg([['text', 'Metin'], ['page', 'Sayfa']], R.book.mode, k => R.setMode(k))),
       page ? [toggle('kirp', 'Boş kenarları kırp', 'Yazı daha büyük görünür', S.crop, v => { S.crop = v; re(); }), toggle('boya', 'Renkleri temaya uydur', 'Resimli PDF’lerde kapatmak isteyebilirsin', S.tint, v => { S.tint = v; re(); })] : [
         slider('satir', 'Satır aralığı', 'rows', Math.round(S.lh * 100), { min: 120, max: 220, step: 5, fmt: v => (v / 100).toFixed(2).replace('.', ','), input: v => { S.lh = v / 100; re(0, 140); } }),
         slider('kenar', 'Kenar boşluğu', null, S.mx, { min: 10, max: 60, step: 2, fmt: v => v, input: v => { S.mx = v; re(0, 140); } }),
@@ -46,7 +47,7 @@ export function settingsPanel(R, start) {
       toggle('kenar-isik', 'Kenardan ışık ayarı', 'Sol kenarda parlaklık, sağ kenarda ısı: yukarı/aşağı kaydır', S.edge, v => { S.edge = v; }),
       toggle('uyanik', 'Okurken ekran kapanmasın', null, S.awake, v => { S.awake = v; R.wake(); })]],
   };
-  const body = h('div.tabbody'), draw = k => { seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); body.replaceChildren(...tabs[k][1]().flat().filter(Boolean)); const on = $('.fonts .on', body); if (on) on.parentElement.scrollLeft = on.offsetLeft - 120; };
-  const seg = h('div.seg', Object.entries(tabs).map(([k, v]) => h('button', { type: 'button', 'data-k': k, onclick: () => draw(k) }, v[0])));
-  sheet([seg, body], { dim: false, cls: 'live' }); draw(start || (page ? 'isik' : 'yazi'));
+  const cur = start || (page ? 'isik' : 'yazi'), body = h('div.tabbody');
+  const draw = k => { body.replaceChildren(...tabs[k][1]().flat().filter(Boolean)); const on = $('.fonts .on', body); if (on) on.parentElement.scrollLeft = on.offsetLeft - 120; };
+  const s = sheet([liquidSeg(Object.entries(tabs).map(([k, v]) => [k, v[0]]), cur, k => s.morph(() => draw(k))), body], { dim: false, cls: 'live' }); draw(cur);
 }

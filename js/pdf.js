@@ -77,8 +77,8 @@ export class PdfPages {
     }
     return this.cache.get(key);
   }
-  async region(i, [x, y, w, h]) { // sayfanın bir parçası, metin sütunu genişliğine yetecek netlikte
-    const pg = await this.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }), cw = w * v1.width, ch = h * v1.height, q = Math.min(1100 / cw, 1500 / ch, 6), c = canvas(Math.max(1, Math.round(cw * q)), Math.max(1, Math.round(ch * q)));
+  async region(i, [x, y, w, h], big = 1) { // sayfanın bir parçası, metin sütunu genişliğine yetecek netlikte
+    const pg = await this.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }), cw = w * v1.width, ch = h * v1.height, q = Math.min(1100 * big / cw, 1500 * big / ch, 6 * Math.max(1, big)), c = canvas(Math.max(1, Math.round(cw * q)), Math.max(1, Math.round(ch * q)));
     await pg.render({ canvas: c, viewport: pg.getViewport({ scale: q }), transform: [1, 0, 0, 1, -x * v1.width * q, -y * v1.height * q] }).promise; return c;
   }
   async toc() {
@@ -325,15 +325,16 @@ export class PdfTextDoc {
     this.cum = []; let s = 0; for (const c of t.ch) { this.cum.push(s); s += c.len; } this.total = s || 1; this.urls = []; this.figs = new Map(); this.line = Promise.resolve();
   }
   // Resimler sırayla ve yalnız gereken bölüm açılınca çizilir; yerleri baştan ayrılır, sayfa kaymaz
-  figure(key) {
-    if (!this.figs.has(key)) {
+  figure(key, big = 1) {
+    const id = big === 1 ? key : key + '@' + big;
+    if (!this.figs.has(id)) {
       const [pg, ...b] = key.split(',').map(Number), job = this.line.then(async () => {
-        if (this.dead) return null; const cv = await this.pages.region(pg, b), bl = await new Promise(k => cv.toBlob(k, 'image/jpeg', .9)); cv.width = 0;
+        if (this.dead) return null; const cv = await this.pages.region(pg, b, big), bl = await new Promise(k => cv.toBlob(k, 'image/jpeg', .9)); cv.width = 0;
         const u = URL.createObjectURL(bl); if (this.dead) { URL.revokeObjectURL(u); return null; } this.urls.push(u); return u;
-      }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(key); return null; });
-      this.line = job; this.figs.set(key, job);
+      }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(id); return null; });
+      this.line = job; this.figs.set(id, job);
     }
-    return this.figs.get(key);
+    return this.figs.get(id);
   }
   lazy(root) { for (const i of root.querySelectorAll('img[data-f]')) this.figure(i.dataset.f).then(u => { if (u) { i.src = u; i.classList.add('ok'); } }); }
   chapter(c) {
@@ -353,6 +354,19 @@ export class PdfTextDoc {
     return this.cache.get(c);
   }
   styles() { return ''; }
+  // Kitaptaki bütün şekiller, sırayla
+  async *pictures() {
+    for (let c = 0; c < this.n; c++) {
+      const r = document.createElement('template'); r.innerHTML = this.ch[c].html; let o = 0, img = 0;
+      for (const e of r.content.children) {
+        if (e.matches('.pdfim,.pdfpg')) {
+          if (e.matches('.pdfim')) { const k = e.dataset.p + ',' + e.dataset.b, n = e.nextElementSibling, p = e.previousElementSibling, cap = n?.matches('.cap') ? n : p?.matches('.cap') ? p : null; yield { c, o, img, pg: +e.dataset.p, w: 1000, h: 1000 * e.dataset.ar, cap: plain(cap?.textContent || ''), small: () => this.figure(k, .4), full: () => this.figure(k), better: () => this.figure(k, 2) }; }
+          img++;
+        }
+        o += e.textContent.length;
+      }
+    }
+  }
   async rawText(c) { const r = document.createElement('div'); r.innerHTML = this.ch[c].html; return r.textContent; }
   async pageToLoc(pg) {
     let c = 0; for (let i = 0; i < this.n; i++) if (this.ch[i].pg <= pg) c = i;
