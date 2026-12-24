@@ -18,7 +18,7 @@ Akşam kendiliğinden ısınmasını istersen aynı yerden saat aralığı seç.
 Sayfa geçişi için dört seçenek bulursun: kaydırma, kâğıt gibi kıvrılma, animasyonsuz anında geçiş ve aşağı doğru akan dikey okuma.
 
 # Altını çiz, not al
-Bir kelimeye basılı tut, kelime hemen seçilir. Parmağını kaldırmadan kaydırırsan kelime kelime uzar. Bırakınca alttan renk seç. Altını çizdiğin yere dokununca not yazabilir, rengini değiştirebilir ya da silebilirsin. Hepsi ana ekrandaki Notlar sekmesinde toplanır.
+Bir kelimeye basılı tut, kelime hemen seçilir. Parmağını kaldırmadan kaydırırsan kelime kelime uzar. Bırakınca mavi uçlardan çekip harf harf kısaltabilir ya da uzatabilirsin. Sonra alttan renk seç. Altını çizdiğin yere dokununca not yazabilir, rengini değiştirebilir ya da silebilirsin. Hepsi ana ekrandaki Notlar sekmesinde toplanır.
 
 Kitaplardaki dipnotlar da sayfadan çıkmadan açılır.[1] Denemek için küçük sayıya dokun.
 
