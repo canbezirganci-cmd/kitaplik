@@ -9,7 +9,9 @@ import { Pager } from './pager.js';
 import { TextSource, PageSource, ScrollText, ScrollPages } from './views.js';
 import { liquidRange, liquidSeg } from './liquid.js';
 import { takeOff, landing, shelfCover } from './motion.js';
-import { openImage } from './viewer.js';
+import { openImage, pinPanel } from './viewer.js';
+import { openWiki } from './wiki.js';
+import { figRefs, refKey } from './figrefs.js';
 import { Picker, snap, textBetween } from './select.js';
 import { pictureGrid } from './gallery.js';
 import { finishCard } from './covers.js';
@@ -31,7 +33,7 @@ export class Reader {
     this.bot = h('div.rbot', this.tip, h('div.scrub.glass', liquidRange(this.range)));
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
     this.selbar = h('div.selbar.glass', Object.entries(COLORS).map(([k, c]) => h('button.dot', { type: 'button', 'aria-label': 'Altını çiz: ' + k, style: { '--c': c }, onclick: () => this.addHl(k) })),
-      h('i.sep'), ibtn('what', 'Bu neydi?', () => this.lookup()), ibtn('note', 'Not ekle', () => this.addHl('sari', true)), ibtn('copy', 'Kopyala', () => this.copySel()));
+      h('i.sep'), ibtn('what', 'Bu neydi?', () => this.lookup()), ibtn('wiki', 'Vikipedi', () => { const t = this.sel?.text; this.unpick(); if (t) openWiki(t); }), ibtn('note', 'Not ekle', () => this.addHl('sari', true)), ibtn('copy', 'Kopyala', () => this.copySel()));
     this.root.replaceChildren(this.stage, this.backBtn, this.top, this.bot, this.selbar, this.hud);
     this.range.addEventListener('input', () => { const t = this.fromPct(this.range.value / 1000); this.tip.replaceChildren(h('b', this.chapTitle(t) || this.book.title), h('span', this.isPage() ? `Sayfa ${t.pg + 1}` : pct(this.range.value / 1000))); this.tip.classList.add('on'); });
     this.range.addEventListener('change', () => { this.tip.classList.remove('on'); this.goto(this.fromPct(this.range.value / 1000)); });
@@ -88,7 +90,7 @@ export class Reader {
     closeSheets(); busy('Hazırlanıyor…');
     try {
       if (m === 'text') { const pg = b.pg || 0; b.mode = 'text'; if (!this.doc) await this.prepText(); if (b.mode === 'text') b.pos = await this.doc.pageToLoc(pg); }
-      else { b.pg = this.pdfPage(); b.mode = 'page'; }
+      else { b.pg = this.pdfPage(); this.unpin(true); b.mode = 'page'; }
       this.backs = []; await this.build();
     } catch (e) { console.error(e); b.mode = m === 'text' ? 'page' : 'text'; toast('Mod değiştirilemedi'); } finally { busy(); }
   }
@@ -117,7 +119,7 @@ export class Reader {
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
   close() { if (!this.book || this.closing) return; this.persist(); closeSheets(); this.idle(); const b = this.book, l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); this.onClose(b, l); }
   teardown() {
-    clearTimeout(this.closing); this.closing = 0; this.idle(); clearTimeout(this.sv);
+    clearTimeout(this.closing); this.closing = 0; this.idle(); this.unpin(true); this.figMap = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
     if (this.doc) this.doc.destroy(); else this.pages?.destroy(); this.doc = this.pages = this.book = this.src = null; this.lock?.release?.().catch(() => {}); this.lock = null; $('#pubcss').textContent = '';
   }
@@ -293,7 +295,8 @@ export class Reader {
     const a = el.closest?.('a[data-to],a[data-ext]'); if (a) return this.link(a);
     const W = this.stage.clientWidth;
     if (!this.isPage() && el.tagName === 'IMG' && this.tapImage(el, x / W)) return;
-    if (!this.isPage()) { const n = this.noteAt(x, y); if (n) return this.editNote(n); } if (this.view.L && this.zoomK <= 1.01) { if (x < W * .27) return this.turn(-1); if (x > W * .73) return this.turn(1); }
+    if (!this.isPage()) { const n = this.noteAt(x, y); if (n) return this.editNote(n); }
+    if (!this.isPage()) { const p = this.refAt(x, y); if (p) return this.showPic(p); } if (this.view.L && this.zoomK <= 1.01) { if (x < W * .27) return this.turn(-1); if (x > W * .73) return this.turn(1); }
     this.chrome(true);
   }
   showHud(k) { const v = S[k], n = k === 'dim' ? ['sun', 'Parlaklık', 1 - v] : ['warm', 'Isı', v]; this.hud.replaceChildren(icon(n[0]), h('div.hbar', h('i', { style: { height: n[2] * 100 + '%' } })), h('span', pct(n[2]))); this.hud.classList.add('on'); this.hud.classList.toggle('r', k === 'warm'); }
@@ -321,17 +324,38 @@ export class Reader {
   }
 
   // ================= resimler
+  // Bütün resimlerin listesi bir kez toplanır
+  pics() {
+    const d = this.doc; if (!d?.pictures) return Promise.resolve([]);
+    return d.picList ||= (async () => { const L = []; for await (const p of d.pictures()) { if (this.doc !== d) break; L.push(p); if (L.length % 20 === 0) await new Promise(r => setTimeout(r)); } d.picReady = L; return L; })();
+  }
+  favs() { // yıldızlı resimler, notlarla birlikte saklanır
+    const f = p => this.notes.find(n => n.type === 'pic' && n.pic === p.id);
+    return { has: p => !!f(p), set: async p => { const n = f(p); if (n) { this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); } else { const m = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'pic', pic: p.id, pg: p.pg, c: p.c, o: p.o, cap: p.cap, at: Date.now(), pct: this.pctOf(p.c, p.o) }; this.notes.push(m); await db.put('notes', m); } } };
+  }
+  showPic(p, from, o = {}) {
+    const go = o.go || (q => this.goto({ c: q.c, o: q.o, img: q.img }));
+    return openImage({ list: o.list || [p], i: o.list ? Math.max(0, o.list.indexOf(p)) : 0, from, find: o.find, go: o.go === null ? null : go, star: p.id != null ? o.star || this.favs() : null, pin: p.id != null && !this.isPage() ? q => { o.close?.(); this.pinPic(q); } : null, more: o.list ? null : this.pics().then(L => ({ list: L, i: L.findIndex(q => q.id === p.id) })) });
+  }
   tapImage(el, x) {
     const r = el.getBoundingClientRect(), S0 = this.stage.getBoundingClientRect(), full = (r.width > S0.width * .7 && r.height > S0.height * .58) || !!el.closest('.pdfpg'); if (r.width < 60 || r.height < 40) return false;
     const l = this.view.L && this.view.cur.loc; if (full && l && !l.c && !l.p) return false; // kapak
     if (this.view.L && (full ? x < .27 || x > .73 : x < .1 || x > .9)) return false; // kenarlar yine sayfa çevirir
-    const f = el.dataset.f, cap = el.closest('figure')?.nextElementSibling, c = cap?.matches('.cap') ? cap.textContent : el.closest('figure')?.querySelector('figcaption')?.textContent || '';
-    openImage({ src: el.src, w: f ? +el.dataset.w : el.naturalWidth || r.width, h: f ? +el.dataset.h : el.naturalHeight || r.height, from: el, caption: plain(c).trim(), better: f && this.doc.figure ? this.doc.figure(f, 2) : null }); return true;
+    const f = el.dataset.f, cap = el.closest('figure')?.nextElementSibling, c = cap?.matches('.cap') ? cap.textContent : el.closest('figure')?.querySelector('figcaption')?.textContent || '', leaf = this.leaves().find(q => q.flow?.contains(el)), img = leaf ? [...leaf.flow.querySelectorAll('img')].indexOf(el) : -1, src = el.src;
+    const id = f || (this.book.type === 'epub' && leaf ? leaf.c + ':' + img : null), known = this.doc.picReady?.find(p => p.id === id);
+    this.showPic(known ? Object.assign(Object.create(known), { src }) : { id, src, c: leaf?.c, o: 0, img, pg: f ? +f.split(',')[0] : undefined, w: f ? +el.dataset.w : el.naturalWidth || r.width, h: f ? +el.dataset.h : el.naturalHeight || r.height, cap: plain(c).trim(), full: async () => src, better: f ? () => this.doc.figure(f, 2) : null }, el); return true;
   }
-  gallery(box, alive, go) {
-    return pictureGrid(box, this.doc, { alive, label: p => [p.cap || this.chapTitle({ c: p.c, o: p.o }) || '', h('i', p.pg != null ? 's. ' + (p.pg + 1) : pct(this.pctOf(p.c, p.o)))],
-      pick: async (p, im) => { const src = await p.full(); if (src && alive()) openImage({ src, w: p.w, h: p.h, from: im, caption: p.cap, better: p.better?.(), go: () => go({ c: p.c, o: p.o, img: p.img }) }); } });
+  gallery(box, alive, go, close) {
+    const star = this.favs(); let G = null; const src = this.doc.picReady || this.doc.pictures(), st = { has: star.has, set: async p => { await star.set(p); G?.refresh(); } };
+    return pictureGrid(box, src, { alive, star, tools: true, label: p => p.cap || this.chapTitle({ c: p.c, o: p.o }) || '', where: p => p.pg != null ? `Sayfa ${p.pg + 1}` : pct(this.pctOf(p.c, p.o)), pick: (p, im, list) => this.showPic(p, im, { list, star: st, find: q => G?.find(q), go: q => go({ c: q.c, o: q.o, img: q.img }), close }) }).then(g => { G = g; });
   }
+  // ---- sabit resim: üstte şema, altta onu anlatan yazı
+  pinPic(p) {
+    this.unpin(true); const H = clamp(S.pinH || Math.round(this.root.clientHeight * .36), 110, this.root.clientHeight * .62), set = v => { S.pinH = v; save(); this.root.style.setProperty('--pin', v + 'px'); };
+    this.pinEl = pinPanel({ pic: p, height: H, onsize: set, onclose: () => this.unpin(), onopen: im => this.showPic(p, im) }); this.root.classList.add('pinned'); set(H); this.stage.after(this.pinEl);
+    this.pinEl.animate?.([{ transform: 'translateY(-100%)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.9,.25,1)' }); this.chrome(false);
+  }
+  unpin(quiet) { if (!this.pinEl) return; this.pinEl.remove(); this.pinEl = null; this.root.classList.remove('pinned'); this.root.style.removeProperty('--pin'); }
 
   // ================= bu neydi?
   async textOf(c) {
@@ -352,10 +376,11 @@ export class Reader {
     const list = [], best = before.map(q => [defScore(q.raw, q.o, q.e), q]).sort((a, b) => b[0] - a[0])[0], first = before[0];
     list.push(h('p.hint', before.length ? `Buraya kadar ${before.length} kez geçti.` : after.length ? 'Kitapta ilk kez burada geçiyor.' : 'Kitapta sadece burada geçiyor.'));
     if (first) list.push(card(first, 'İlk geçtiği yer')); if (best?.[0] >= 2 && best[1] !== first) list.push(card(best[1], 'Açıklaması burada olabilir'));
-    const pics = []; if (this.doc instanceof PdfTextDoc) for await (const p of this.doc.pictures()) { re.lastIndex = 0; if (p.cap && re.test(lower(p.cap)) && (p.c < x.c || (p.c === x.c && p.o <= x.s))) pics.push(p); if (pics.length > 5) break; } if (!open) return;
-    if (pics.length) { const row = h('div.pics.line', pics.map(p => { const im = h('img', { alt: p.cap }); p.small().then(u => { if (u) { im.src = u; im.classList.add('ok'); } }); return h('button', { type: 'button', onclick: async () => { const src = await p.full(); if (src) openImage({ src, w: p.w, h: p.h, from: im, caption: p.cap, better: p.better?.() }); } }, h('span.pi', { style: { 'aspect-ratio': `${p.w} / ${p.h}` } }, im), h('small', p.cap)); })); list.push(h('h4', 'Resimlerde'), row); }
+    const pics = this.doc instanceof PdfTextDoc ? (await this.pics()).filter(p => { re.lastIndex = 0; return p.cap && (p.c < x.c || (p.c === x.c && p.o <= x.s)) && re.test(lower(p.cap)); }).slice(0, 6) : []; if (!open) return;
+    if (pics.length) { const ims = new Map(), row = h('div.pics.line', pics.map(p => { const im = h('img', { alt: p.cap }); ims.set(p.id, im); p.small().then(u => { if (u) { im.src = u; im.classList.add('ok'); } }); return h('button', { type: 'button', onclick: () => this.showPic(p, im, { list: pics, find: q => ims.get(q.id), go: q => { s.close(); this.goto({ c: q.c, o: q.o, img: q.img }); }, close: () => s.close() }) }, h('span.pi', { style: { 'aspect-ratio': `${p.w} / ${p.h}` } }, im), h('small', p.cap)); })); list.push(h('h4', 'Resimlerde'), row); }
     const more = (L, label) => { if (!L.length) return; let at = 0; const b = h('button.btn.wide', { type: 'button', onclick: () => { b.before(...L.slice(at, at += 40).map(q => card(q))); if (at >= L.length) b.remove(); else b.textContent = `Kalan ${L.length - at} yeri göster`; } }, label); list.push(b); };
     const rest = before.filter(q => q !== first && !(best?.[0] >= 2 && q === best[1])).reverse(); if (rest[0]) list.push(card(rest[0], 'En son geçtiği yer')); more(rest.slice(1), `Önceki ${rest.length - 1} yeri daha göster`); more(after, `İleride geçen ${after.length} yeri göster`);
+    list.push(h('button.btn.wide', { type: 'button', onclick: () => { s.close(); openWiki(term); } }, 'Vikipedi’de bak'));
     out.replaceChildren(...list);
   }
 
@@ -387,13 +412,20 @@ export class Reader {
     if (!this.notes.some(n => n.type === 'hl')) return null; const q = this.pick.hit(x, y); if (!q || q.dy > 7 || q.dx > 8) return null;
     return this.notes.find(n => n.type === 'hl' && n.c === q.l.c && q.o >= n.s && q.o < n.e) || null;
   }
+  refAt(x, y) { // "Şekil 3.2" gibi bir ada dokunuldu mu
+    if (!this.figMap?.size) return null; const q = this.pick.hit(x, y); if (!q || q.dy > 6 || q.dx > 6) return null; const f = (q.l.refs || []).find(f => q.o >= f.s && q.o < f.e); return f ? this.figMap.get(f.key) : null;
+  }
+  async findRefs() { // bölümde şekil adı geçiyorsa resim altyazılarıyla eşleştir
+    const d = this.doc; if (!d?.pictures || d.figJob || this.isPage() || !this.leaves().some(l => l.ix && (l.refs ||= figRefs(l.ix)).length)) return; d.figJob = 1;
+    const M = new Map(); for (const p of await this.pics()) { const k = refKey(p.cap); if (k && !M.has(k)) M.set(k, p); } if (this.doc === d) { this.figMap = M; if (M.size) this.marks(); }
+  }
   editNote(n, focus) {
     const ta = h('textarea', { id: 'not-metni', rows: '3', placeholder: 'Notun…', 'aria-label': 'Not' }); ta.value = n.note || '';
     const dots = h('div.dots', Object.entries(COLORS).map(([k, c]) => h('button.dot' + (n.color === k ? '.on' : ''), { type: 'button', 'aria-label': k, style: { '--c': c }, onclick: e => { n.color = k; dots.querySelectorAll('.dot').forEach(d => d.classList.toggle('on', d === e.currentTarget)); this.marks(); } })));
     let gone = false; const s = sheet([h('blockquote.q', { style: { '--c': COLORS[n.color] } }, n.text), dots, ta, h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { onclose: () => { if (!gone) { n.note = ta.value.trim(); db.put('notes', n); } } });
     if (focus) setTimeout(() => ta.focus({ preventScroll: true }), 60);
   }
-  marksSoon() { clearTimeout(this.mt); this.mt = setTimeout(() => this.marks(), 0); }
+  marksSoon() { clearTimeout(this.mt); this.mt = setTimeout(() => { this.marks(); this.findRefs().catch(e => console.error(e)); }, 0); }
   // Altı çizili yerler yazının altına kendimiz çizilir: WebKit'in CSS Highlight desteği
   // birden çok aralıkta aradaki bütün metni boyuyor.
   marks() {
@@ -402,6 +434,7 @@ export class Reader {
       const o = l.mk.getBoundingClientRect(), k = l.flow.getBoundingClientRect().width / l.flow.offsetWidth || 1, out = [];
       const draw = (s, e, cls, c) => { for (const r of lineRects(l.ix, s, e)) out.push(h('i' + cls, { style: { left: (r.left - o.left) / k + 'px', top: (r.top - o.top) / k + 'px', width: r.width / k + 'px', height: r.height / k + 'px', '--c': c } })); };
       for (const n of this.notes) if (n.type === 'hl' && n.c === l.c) draw(n.s, n.e, n.note ? '.not' : '', COLORS[n.color]);
+      if (this.figMap) for (const f of l.refs ||= figRefs(l.ix)) if (this.figMap.has(f.key)) draw(f.s, f.e, '.ref', '');
       if (this.found?.c === l.c) draw(this.found.o, this.found.e, '.ara', '');
       l.mk.replaceChildren(...out);
     }
@@ -414,7 +447,7 @@ export class Reader {
     const draw = i => {
       const run = ++turn; body.scrollTop = 0; let rows;
       if (i === 0) { rows = this.toc().map((t, k) => h('button.row' + (k === here ? '.on' : ''), { type: 'button', style: { '--l': t.l }, onclick: () => go(t.pg != null ? { pg: t.pg } : { c: t.c, o: t.o }) }, h('span', t.t), h('small', t.pg != null ? t.pg + 1 : pct(this.pctOf(t.c, t.o))))); if (!rows.length) rows = h('p.empty', 'Bu kitapta içindekiler listesi yok. Alttaki çubukla ilerleyebilirsin.'); }
-      else if (i === 1) { if (this.isPage()) rows = h('p.empty', 'Resimler metin modunda listelenir. Aa menüsünden geçebilirsin.'); else { rows = h('p.empty', 'Resimler toplanıyor…'); setTimeout(() => this.gallery(body, () => run === turn && open && !!this.book, go).catch(e => console.error(e))); } }
+      else if (i === 1) { if (this.isPage()) rows = h('p.empty', 'Resimler metin modunda listelenir. Aa menüsünden geçebilirsin.'); else { rows = h('p.empty', 'Resimler toplanıyor…'); setTimeout(() => this.gallery(body, () => run === turn && open && !!this.book, go, () => s.close()).catch(e => console.error(e))); } }
       else {
         const page = this.isPage(), L = this.notes.filter(n => n.type === (i === 2 ? 'bm' : 'hl') && (n.pg != null) === page).sort((a, b) => a.pct - b.pct);
         rows = L.map(n => h('button.row.nt', { type: 'button', onclick: () => go(n.pg != null ? { pg: n.pg } : { c: n.c, o: n.o ?? n.s }) }, h('span', i === 3 ? { style: { '--c': COLORS[n.color] }, class: 'q' } : null, n.text || (n.pg != null ? `Sayfa ${n.pg + 1}` : 'Yer imi'), n.note && h('em', n.note)), h('small', pct(n.pct))));

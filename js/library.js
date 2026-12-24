@@ -139,7 +139,7 @@ export class Library {
       }
     } finally { busy(); }
     const box = h('div.scroll', h('p.empty', 'Resimler toplanıyor…')), s = sheet([h('h3.mt', 'Kapak olacak resme dokun'), box], { cls: 'tall', onclose: () => { open = false; setTimeout(() => doc.destroy(), 1500); } });
-    pictureGrid(box, doc, { alive: () => open, label: p => p.cap, pick: async p => { busy('Kapak hazırlanıyor…'); try { const src = await p.full(); if (src) await use(src); } catch (e) { console.error(e); toast('Bu resim kullanılamadı'); } busy(); s.close(); } }).catch(e => console.error(e));
+    pictureGrid(box, doc.pictures(), { alive: () => open, label: p => p.cap, pick: async p => { busy('Kapak hazırlanıyor…'); try { const src = await p.full(); if (src) await use(src); } catch (e) { console.error(e); toast('Bu resim kullanılamadı'); } busy(); s.close(); } }).catch(e => console.error(e));
   }
 
   // ---- içe aktarma

@@ -3,9 +3,9 @@ import { h, clamp } from './util.js';
 import { S, theme } from './settings.js';
 import { indexText, firstWhere, rectAt, lastRect } from './text.js';
 
-export function geometry(W, H) {
-  const cs = getComputedStyle(document.documentElement), n = k => parseFloat(cs.getPropertyValue(k)) || 0;
-  const top = n('--st') > 0 ? n('--st') + 32 : 38, bottom = Math.max(n('--sb') * .7, 8) + 30, wide = Math.max(0, (W - 640) / 2);
+export function geometry(W, H, el) {
+  const cs = getComputedStyle(el), n = k => parseFloat(cs.getPropertyValue(k)) || 0;
+  const top = el.parentElement?.classList.contains('pinned') ? 16 : n('--st') > 0 ? n('--st') + 32 : 38, bottom = Math.max(n('--sb') * .7, 8) + 30, wide = Math.max(0, (W - 640) / 2);
   const mx = Math.round(Math.max(S.mx, wide)); return { mx, top, w: W - 2 * mx, hh: Math.floor(H - top - bottom) };
 }
 function sizeImages(root, w, hh) {
@@ -30,7 +30,7 @@ function mount(host, master, doc, w, hh) {
   const mk = h('div.mks'), sk = h('div.mks.sks'); host.replaceChildren(mk, sk, flow); flow.style.fontSize = S.size + 'px';
   sizeImages(flow, w, hh); doc.lazy?.(flow);
   const ix = indexText(flow), r = fontRatio(flow, ix, doc); if (Math.abs(r - 1) > .03) flow.style.fontSize = (S.size / r).toFixed(2) + 'px';
-  return { flow, ix, mk, sk };
+  return { flow, ix, mk, sk, refs: null };
 }
 
 export class TextSource {
@@ -44,7 +44,7 @@ export class TextSource {
   async fill(leaf, loc, live) {
     const { doc } = this.R, c = clamp(loc.c, 0, doc.n - 1), master = await doc.chapter(c); if (!live()) return null;
     this.R.css();
-    const W = this.el.clientWidth, g = geometry(W, this.el.clientHeight);
+    const W = this.el.clientWidth, g = geometry(W, this.el.clientHeight, this.el);
     if (leaf.c !== c || leaf.v !== this.v) {
       leaf.body.className = 'lbd txt';
       const st = leaf.body.style; st.setProperty('--w', g.w + 'px'); st.setProperty('--hh', g.hh + 'px'); st.setProperty('--gap', 2 * g.mx + 'px'); st.setProperty('--x', g.mx + 'px'); st.setProperty('--y', g.top + 'px');
@@ -94,7 +94,7 @@ export class ScrollText {
   }
   async make(c) {
     const m = await this.R.doc.chapter(c); this.R.css();
-    const W = this.root.clientWidth, g = geometry(W, this.root.clientHeight), el = h('section.vch.txt'), it = { c, el };
+    const W = this.root.clientWidth, g = geometry(W, this.root.clientHeight, this.root), el = h('section.vch.txt'), it = { c, el };
     el.style.padding = `0 ${g.mx}px`; it.build = () => Object.assign(it, mount(el, m, this.R.doc, g.w, g.hh)); return it;
   }
   async go({ c, o, img }) {

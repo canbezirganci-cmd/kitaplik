@@ -360,7 +360,7 @@ export class PdfTextDoc {
       const r = document.createElement('template'); r.innerHTML = this.ch[c].html; let o = 0, img = 0;
       for (const e of r.content.children) {
         if (e.matches('.pdfim,.pdfpg')) {
-          if (e.matches('.pdfim')) { const k = e.dataset.p + ',' + e.dataset.b, n = e.nextElementSibling, p = e.previousElementSibling, cap = n?.matches('.cap') ? n : p?.matches('.cap') ? p : null; yield { c, o, img, pg: +e.dataset.p, w: 1000, h: 1000 * e.dataset.ar, cap: plain(cap?.textContent || ''), small: () => this.figure(k, .4), full: () => this.figure(k), better: () => this.figure(k, 2) }; }
+          if (e.matches('.pdfim')) { const k = e.dataset.p + ',' + e.dataset.b, n = e.nextElementSibling, p = e.previousElementSibling, cap = n?.matches('.cap') ? n : p?.matches('.cap') ? p : null; yield { id: k, c, o, img, pg: +e.dataset.p, w: 1000, h: 1000 * e.dataset.ar, cap: plain(cap?.textContent || ''), small: () => this.figure(k, .4), full: () => this.figure(k), better: () => this.figure(k, 2) }; }
           img++;
         }
         o += e.textContent.length;

@@ -217,7 +217,7 @@ export class EpubDoc {
       for (const i of L) {
         const u = await this.url(i.dataset.src); if (!u) continue; const img = k++; if (u.w < 90 || u.h < 90) continue;
         const w = ix.nodes.findIndex(n => i.compareDocumentPosition(n) & 4), cap = i.closest('figure')?.querySelector('figcaption')?.textContent || i.alt || '', full = async () => u.url;
-        yield { c, o: w < 0 ? ix.total : ix.at[w], img, w: u.w, h: u.h, cap: cap.replace(/\s+/g, ' ').trim(), small: full, full };
+        yield { id: c + ':' + img, c, o: w < 0 ? ix.total : ix.at[w], img, w: u.w, h: u.h, cap: cap.replace(/\s+/g, ' ').trim(), small: full, full };
       }
     }
   }
