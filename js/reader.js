@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { S, save, theme, FONTS, applyLight, setBack } from './settings.js';
 import { settingsPanel } from './panel.js';
 import { EpubDoc } from './epub.js';
-import { openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
+import { openPdf, PdfPages, PdfTextDoc, extractText, remap, TEXT_VER } from './pdf.js';
 import { Pager } from './pager.js';
 import { TextSource, PageSource, ScrollText, ScrollPages } from './views.js';
 import { makeRange, offsetOf, lineRects, plain, tidy, lower } from './text.js';
@@ -63,9 +63,17 @@ export class Reader {
   }
   async prepText() {
     let t = await db.get('texts', this.book.id);
-    if (t?.v !== TEXT_VER) { busy('Metin hazırlanıyor…'); t = await extractText(this.pages.pdf, p => busy(`Metin hazırlanıyor ${pct(p)}`)); await db.put('texts', t, this.book.id); }
+    if (t?.v !== TEXT_VER) { busy('Metin hazırlanıyor…'); const old = t; t = await extractText(this.pages.pdf, p => busy(`Metin hazırlanıyor ${pct(p)}`)); await this.moveMarks(old, t); await db.put('texts', t, this.book.id); }
+    else if ((this.book.tv || 1) !== TEXT_VER) await this.moveMarks(null, t); // eski yedekten dönen kitap
     if (t.total < 200) { this.book.mode = 'page'; toast('Bu PDF’te metin yok, sayfa moduyla açıldı'); return; }
     this.doc = new PdfTextDoc(this.pages, t);
+  }
+  async moveMarks(old, t) {
+    const b = this.book, N = this.notes.filter(n => n.pg == null && n.c != null && (n.tv || 1) !== TEXT_VER), P = b.pos && (b.tv || 1) !== TEXT_VER ? [{ ...b.pos, pct: b.pct }] : [];
+    const r = remap(old, t, [...P, ...N.map(n => n.type === 'hl' ? { c: n.c, o: n.s, e: n.e, text: n.text, pct: n.pct } : { c: n.c, o: n.o, text: n.text, pct: n.pct })]);
+    if (P.length) b.pos = r.shift();
+    for (const n of N) { const x = r.shift(); n.tv = TEXT_VER; if (x) { n.c = x.c; if (n.type === 'hl') { n.s = x.o; n.e = x.e; } else n.o = x.o; } await db.put('notes', n); }
+    b.tv = TEXT_VER; await db.putBook(b);
   }
   async setMode(m) {
     const b = this.book; if (b.mode === m) return;
@@ -283,7 +291,7 @@ export class Reader {
   bookmark() { const a = this.at; return a && this.notes.find(n => n.type === 'bm' && (a.pg != null ? n.pg === a.pg : n.c === a.c && n.o >= (a.s ?? a.o) && n.o < Math.max(a.e, (a.s ?? a.o) + 1))); }
   async toggleBookmark() {
     const b = this.bookmark(); if (b) { this.notes = this.notes.filter(n => n !== b); await db.del('notes', b.id); }
-    else { const a = this.at, n = { id: uid(), book: this.book.id, type: 'bm', at: Date.now(), pct: this.book.pct, title: this.chapTitle(a) || '', ...(a.pg != null ? { pg: a.pg } : { c: a.c, o: a.o, text: this.textAt(a.c, a.o, 90) }) }; this.notes.push(n); await db.put('notes', n); }
+    else { const a = this.at, n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'bm', at: Date.now(), pct: this.book.pct, title: this.chapTitle(a) || '', ...(a.pg != null ? { pg: a.pg } : { c: a.c, o: a.o, text: this.textAt(a.c, a.o, 90) }) }; this.notes.push(n); await db.put('notes', n); }
     this.settled(this.at, false);
   }
   textAt(c, o, n) { const l = this.leaves().find(x => x.ix && x.c === c), r = l && makeRange(l.ix, o, Math.min(o + n, l.ix.total)); return r ? tidy(r.toString()).trim() : ''; }
@@ -298,7 +306,7 @@ export class Reader {
     const over = this.notes.filter(n => n.type === 'hl' && n.c === x.c && n.s < x.e && n.e > x.s); let note = '';
     for (const o of over) { x.s = Math.min(x.s, o.s); x.e = Math.max(x.e, o.e); if (o.note) note += (note ? '\n' : '') + o.note; await db.del('notes', o.id); }
     if (over.length) { this.notes = this.notes.filter(n => !over.includes(n)); x.text = this.textAt(x.c, x.s, x.e - x.s) || x.text; }
-    const n = { id: uid(), book: this.book.id, type: 'hl', color, note, at: Date.now(), pct: this.pctOf(x.c, x.s), title: this.chapTitle({ c: x.c, o: x.s }) || '', ...x };
+    const n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'hl', color, note, at: Date.now(), pct: this.pctOf(x.c, x.s), title: this.chapTitle({ c: x.c, o: x.s }) || '', ...x };
     this.notes.push(n); await db.put('notes', n); this.marks(); if (withNote) this.editNote(n, true);
   }
   copySel() { const t = this.sel?.text; if (!t) return; (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı')); getSelection().removeAllRanges(); }

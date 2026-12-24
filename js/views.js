@@ -10,6 +10,10 @@ export function geometry(W, H) {
 }
 function sizeImages(root, w, hh) {
   for (const i of root.querySelectorAll('img[data-w]')) {
+    if (i.dataset.f) { // PDF'ten kesilen resim: sayfadaki payına göre, küçükler biraz büyütülerek
+      const r = +i.dataset.r, tw = w * (r > .5 ? 1 : Math.max(.36, r * 1.7)), k = Math.min(tw / i.dataset.w, hh * .78 / i.dataset.h);
+      i.style.width = Math.round(i.dataset.w * k) + 'px'; i.style.height = Math.round(i.dataset.h * k) + 'px'; i.classList.add('big'); continue;
+    }
     const W = +i.dataset.w, H = +i.dataset.h, alone = W > 120 || H > 120, k = Math.min(w / W, hh * .94 / H, alone && i.closest('.pdfpg') ? 9 : 1);
     i.style.width = Math.round(W * k) + 'px'; i.style.height = Math.round(H * k) + 'px'; if (W * k > w * .5) i.classList.add('big');
   }
@@ -24,7 +28,7 @@ function fontRatio(flow, ix, doc) {
 function mount(host, master, doc, w, hh) {
   const flow = h('div.flow.pub', master.cloneNode(true));
   const mk = h('div.mks'); host.replaceChildren(mk, flow); flow.style.fontSize = S.size + 'px';
-  sizeImages(flow, w, hh);
+  sizeImages(flow, w, hh); doc.lazy?.(flow);
   const ix = indexText(flow), r = fontRatio(flow, ix, doc); if (Math.abs(r - 1) > .03) flow.style.fontSize = (S.size / r).toFixed(2) + 'px';
   return { flow, ix, mk };
 }
