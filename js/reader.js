@@ -11,7 +11,7 @@ import { liquidRange, liquidSeg } from './liquid.js';
 import { takeOff, landing, shelfCover } from './motion.js';
 import { openImage, pinPanel } from './viewer.js';
 import { openWiki } from './wiki.js';
-import { openAssistant, shrink } from './assistant.js';
+import { openAssistant, shrink, rich } from './assistant.js';
 import { figRefs, refKey } from './figrefs.js';
 import { Picker, snap, textBetween } from './select.js';
 import { pictureGrid } from './gallery.js';
@@ -426,10 +426,13 @@ export class Reader {
     const M = new Map(); for (const p of await this.pics()) { const k = refKey(p.cap); if (k && !M.has(k)) M.set(k, p); } if (this.doc === d) { this.figMap = M; if (M.size) this.marks(); }
   }
   editNote(n, focus) {
-    const ta = h('textarea', { id: 'not-metni', rows: '3', placeholder: 'Notun…', 'aria-label': 'Not' }); ta.value = n.note || '';
-    const dots = h('div.dots', Object.entries(COLORS).map(([k, c]) => h('button.dot' + (n.color === k ? '.on' : ''), { type: 'button', 'aria-label': k, style: { '--c': c }, onclick: e => { n.color = k; dots.querySelectorAll('.dot').forEach(d => d.classList.toggle('on', d === e.currentTarget)); this.marks(); } })));
-    let gone = false; const s = sheet([h('blockquote.q', { style: { '--c': COLORS[n.color] } }, n.text), dots, ta, h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { onclose: () => { if (!gone) { n.note = ta.value.trim(); db.put('notes', n); } } });
-    if (focus) setTimeout(() => ta.focus({ preventScroll: true }), 60);
+    const ta = h('textarea', { id: 'not-metni', rows: '3', placeholder: 'Notun…', 'aria-label': 'Not' }), view = h('div.nview'), q = h('blockquote.q', { style: { '--c': COLORS[n.color] }, onclick: () => q.classList.toggle('acik') }, n.text); ta.value = n.note || '';
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; }, edit = go => { view.hidden = true; ta.hidden = false; pen.hidden = true; fit(); if (go) ta.focus({ preventScroll: true }); };
+    const pen = ibtn('edit', 'Notu düzenle', () => edit(true)), dots = h('div.dots', Object.entries(COLORS).map(([k, c]) => h('button.dot' + (n.color === k ? '.on' : ''), { type: 'button', 'aria-label': k, style: { '--c': c }, onclick: e => { n.color = k; q.style.setProperty('--c', c); dots.querySelectorAll('.dot').forEach(d => d.classList.toggle('on', d === e.currentTarget)); this.marks(); } })), pen);
+    // Uzun not önce okuma görünümünde açılır; kaleme dokununca düzenlenir
+    const long = !focus && (n.note || '').length > 140; view.append(...rich(n.note || '', () => null)); view.hidden = !long; ta.hidden = long; pen.hidden = !long; ta.addEventListener('input', fit);
+    let gone = false; const s = sheet([h('div.nscroll', q, dots, view, ta), h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { grow: true, cls: 'notep', onclose: () => { if (!gone) { n.note = ta.value.trim(); db.put('notes', n); this.marks(); } } });
+    if (!long) fit(); if (focus) setTimeout(() => ta.focus({ preventScroll: true }), 60);
   }
   marksSoon() { clearTimeout(this.mt); this.mt = setTimeout(() => { this.marks(); this.findRefs().catch(e => console.error(e)); }, 0); }
   // Altı çizili yerler yazının altına kendimiz çizilir: WebKit'in CSS Highlight desteği

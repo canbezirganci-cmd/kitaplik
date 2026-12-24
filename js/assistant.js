@@ -60,9 +60,8 @@ export async function openAssistant(R, { sel, pic } = {}) {
   const scope = h('small'), list = h('div.aimsgs'), chips = h('div.aichips'), holder = h('div.aiatt'), ta = h('textarea', { id: 'ai-soru', rows: '1', placeholder: 'Sor…', enterkeyhint: 'send', 'aria-label': 'Asistana sor' }), send = h('button.aisend', { type: 'button', 'aria-label': 'Gönder' }, icon('up'));
   const tog = (k, l, ic) => { const b = h('button.aitog' + (S[k] ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!S[k]), onclick: () => { S[k] = !S[k]; save(); b.classList.toggle('on', S[k]); b.setAttribute('aria-pressed', String(S[k])); } }, icon(ic), l); return b; };
   const comp = h('div.aicomp', holder, h('div.airow', ta, send), h('div.aitogs', tog('aiWeb', 'Web’de ara', 'wiki'), tog('aiThink', 'Derin düşün', 'ai')));
-  const s = sheet([h('div.aihead', h('div.orbs', h('div.orbin')), h('div', h('b', 'Asistan'), scope), ibtn('more', 'Seçenekler', () => opts())), list, chips, comp], { cls: 'tall ai', onclose: () => { open = false; ac?.abort(); vv?.removeEventListener('resize', kb); vv?.removeEventListener('scroll', kb); } });
-  // Klavye açılınca panel üstüne çıksın
-  const vv = window.visualViewport, kb = () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop); s.el.style.paddingBottom = k > 60 ? k + 'px' : ''; if (k > 60) scrollTo(0, 0); if (stick) list.scrollTop = 1e9; }; vv?.addEventListener('resize', kb); vv?.addEventListener('scroll', kb);
+  const s = sheet([h('div.aihead', h('div.orbs', h('div.orbin')), h('div', h('b', 'Asistan'), scope), ibtn('more', 'Seçenekler', () => opts())), list, chips, comp], { cls: 'tall ai', onclose: () => { open = false; ac?.abort(); } });
+  s.onkb = () => { if (stick) list.scrollTop = 1e9; };
   const size = () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; };
   list.addEventListener('scroll', () => { stick = list.scrollHeight - list.scrollTop - list.clientHeight < 60; }, { passive: true }); const down = () => { if (stick) list.scrollTop = 1e9; };
 

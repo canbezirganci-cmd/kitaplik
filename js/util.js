@@ -69,7 +69,8 @@ export const ibtn = (name, label, onclick, cls = '') =>
 
 // ---- alttan açılan cam panel
 const stack = [];
-export function sheet(content, { dim = true, cls = '', onclose } = {}) {
+// grow: tutamaç yukarı çekilince panel tam boya uzar, aşağı çekilince önce eski boyuna döner
+export function sheet(content, { dim = true, cls = '', onclose, grow } = {}) {
   const panel = h('div.panel.glass' + (cls ? '.' + cls : ''), { role: 'dialog', 'aria-modal': 'true' }, h('div.grab'), h('div.pbody', content));
   const wrap = h('div.sheet' + (dim ? '.dim' : ''), panel);
   let done = false;
@@ -78,6 +79,7 @@ export function sheet(content, { dim = true, cls = '', onclose } = {}) {
     close() {
       if (done) return; done = true;
       stack.splice(stack.indexOf(api), 1);
+      if (vv) { vv.removeEventListener('resize', kb); vv.removeEventListener('scroll', kb); }
       wrap.classList.remove('on'); panel.style.transform = '';
       setTimeout(() => wrap.remove(), 340);
       onclose?.();
@@ -89,13 +91,25 @@ export function sheet(content, { dim = true, cls = '', onclose } = {}) {
     },
   };
   wrap.addEventListener('click', e => { if (e.target === wrap) api.close(); });
-  // Tutamaçtan aşağı çekince kapanır
-  let y0 = null, dy = 0;
-  const grab = panel.firstChild;
-  grab.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
-  grab.addEventListener('touchmove', e => { e.preventDefault(); dy = e.touches[0].clientY - y0; panel.style.transform = dy > 0 ? `translateY(${dy}px)` : `translateY(${-14 * (1 - 1 / (-dy / 60 + 1))}px) scaleY(${1 + .03 * (1 - 1 / (-dy / 90 + 1))})`; }, { passive: false });
-  const end = () => { panel.style.transition = ''; if (dy > 70) api.close(); else panel.style.transform = ''; };
-  grab.addEventListener('touchend', end); grab.addEventListener('touchcancel', end);
+  // Tutamaç: aşağı çekince kapanır, yukarı çekince (grow) uzar
+  let y0 = null, dy = 0, h0 = 0, full = false; const smooth = !matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const grab = panel.firstChild, soft = d => 14 * (1 - 1 / (d / 60 + 1));
+  const size = on => { const a = panel.offsetHeight; full = on; panel.style.height = ''; panel.classList.toggle('tall', on); panel.classList.toggle('grown', on); const b = panel.offsetHeight; if (smooth && a !== b) panel.animate([{ height: a + 'px' }, { height: b + 'px' }], { duration: 460, easing: 'cubic-bezier(.3,1.25,.4,1)' }); };
+  grab.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; dy = 0; h0 = panel.offsetHeight; panel.style.transition = 'none'; }, { passive: true });
+  grab.addEventListener('touchmove', e => {
+    e.preventDefault(); dy = e.touches[0].clientY - y0;
+    if (grow && !full && dy < 0) { const M = wrap.clientHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) || 0) - 26, H = h0 - dy; panel.style.maxHeight = 'none'; panel.style.height = (H > M ? M + soft(H - M) : H) + 'px'; return; }
+    if (full && dy > 0) { panel.style.height = Math.max(140, h0 - dy) + 'px'; return; }
+    panel.style.transform = dy > 0 ? `translateY(${dy}px)` : `translateY(${-soft(-dy)}px) scaleY(${1 + .03 * (1 - 1 / (-dy / 90 + 1))})`;
+  }, { passive: false });
+  const end = () => {
+    panel.style.transition = ''; panel.style.maxHeight = ''; panel.style.transform = '';
+    if (grow && !full && dy < 0) return size(dy < -45); if (full && dy > 0) return dy > h0 * .62 ? api.close() : size(dy < 45); if (dy > 70) api.close();
+  };
+  grab.addEventListener('touchend', end); grab.addEventListener('touchcancel', end); if (grow) grab.addEventListener('click', () => size(!full));
+  // Klavye açılınca panel üstüne çıksın
+  const vv = window.visualViewport, kb = () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop); wrap.style.paddingBottom = k > 60 ? k + 'px' : ''; if (k > 60) scrollTo(0, 0); api.onkb?.(); };
+  if (vv) { vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb); }
   $('#toast').classList.remove('on');
   $('#layers').append(wrap);
   stack.push(api);
