@@ -36,7 +36,7 @@ export function putBook(b) { const { cover, ...plain } = b; return put('books', 
 export async function putCover(id, blob) { return blob ? put('kv', { type: blob.type || 'image/jpeg', buf: await blob.arrayBuffer() }, 'kapak:' + id) : del('kv', 'kapak:' + id); }
 export async function getCover(id) { const c = await get('kv', 'kapak:' + id); return c?.buf ? new Blob([c.buf], { type: c.type }) : null; }
 export async function delBook(id) {
-  await del('kv', 'kapak:' + id);
+  await del('kv', 'kapak:' + id); await del('kv', 'sohbet:' + id);
   for (const n of await notesOf(id)) await del('notes', n.id);
   await del('files', id); await del('texts', id); await del('books', id);
 }

@@ -8,6 +8,7 @@ import { EpubDoc } from './epub.js';
 import { importPdf, openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
 import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.js';
 import { pictureGrid } from './gallery.js';
+import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
@@ -190,7 +191,7 @@ export class Library {
   async settings() {
     const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('kitaplik-')).pop()?.slice(9, 15);
     const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
-    sheet([h('h3.mt', 'Ayarlar'), lightControls(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
+    sheet([h('h3.mt', 'Ayarlar'), lightControls(), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
       h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
       h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB${ver ? `. Sürüm ${ver}, yenileri kendiliğinden gelir.` : ''}`)]);
   }

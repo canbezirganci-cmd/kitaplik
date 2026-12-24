@@ -5,11 +5,11 @@ import { $, h, icon, ibtn, clamp } from './util.js';
 const EASE = 'transform .42s cubic-bezier(.32,.72,0,1)', GAP = 26;
 // list: resimler ({ w, h, cap, src? | full(), better?() }), i: ilk açılan, from: ekrandaki küçük hali
 // more: bütün kitabın resimleri sonradan gelebilir → Promise<{ list, i }>
-export function openImage({ list, i = 0, from, more, find, go, star, pin }) {
+export function openImage({ list, i = 0, from, more, find, go, star, pin, ask }) {
   const A = $('#app'), W = A.clientWidth, H = A.clientHeight, still = matchMedia('(prefers-reduced-motion:reduce)').matches; let first = list[i];
   const back = h('div.vback'), strip = h('div.vstrip'), text = h('span'), num = h('small'), btnS = star && ibtn('star', 'Favori', async () => { await star.set(list[i]); mark(); });
   const goB = go && h('button.vgo', { type: 'button', onclick: () => { const p = list[i]; close(true); go(p); } }, 'Sayfasına git'), cap = h('div.vcap.glass', text, h('div.vrow', num, goB));
-  const root = h('div.view', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Resim' }, back, strip, h('div.vtopb', ibtn('close', 'Kapat', () => close(), 'rnd glass'), (star || pin) && h('div.pill.glass', btnS, pin && ibtn('pin', 'Üste sabitle', () => { const p = list[i]; close(true); pin(p); }))), cap);
+  const root = h('div.view', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Resim' }, back, strip, h('div.vtopb', ibtn('close', 'Kapat', () => close(), 'rnd glass'), (star || pin || ask) && h('div.pill.glass', ask && ibtn('ai', 'Asistana sor', () => { const p = list[i]; close(true); ask(p); }), btnS, pin && ibtn('pin', 'Üste sabitle', () => { const p = list[i]; close(true); pin(p); }))), cap);
   const slots = new Map(), D = W + GAP; let k = 1, x = 0, y = 0, sx = 0, dead = false;
 
   function slot(j) { // j. resim için yer aç
