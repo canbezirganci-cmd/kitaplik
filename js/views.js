@@ -27,10 +27,10 @@ function fontRatio(flow, ix, doc) {
 }
 function mount(host, master, doc, w, hh) {
   const flow = h('div.flow.pub', master.cloneNode(true));
-  const mk = h('div.mks'); host.replaceChildren(mk, flow); flow.style.fontSize = S.size + 'px';
+  const mk = h('div.mks'), sk = h('div.mks.sks'); host.replaceChildren(mk, sk, flow); flow.style.fontSize = S.size + 'px';
   sizeImages(flow, w, hh); doc.lazy?.(flow);
   const ix = indexText(flow), r = fontRatio(flow, ix, doc); if (Math.abs(r - 1) > .03) flow.style.fontSize = (S.size / r).toFixed(2) + 'px';
-  return { flow, ix, mk };
+  return { flow, ix, mk, sk };
 }
 
 export class TextSource {
@@ -55,7 +55,7 @@ export class TextSource {
     if (pic) p = this.col(leaf, pic.getBoundingClientRect()); else if (loc.o != null) { const r = loc.o > 0 && rectAt(leaf.ix, loc.o); p = r ? this.col(leaf, r) : loc.o > 0 ? leaf.pages - 1 : 0; }
     if (loc.fwd && p >= leaf.pages && c + 1 < doc.n) return this.fill(leaf, { c: c + 1, p: 0 }, live); // ileri giderken asla aynı sayfaya düşme
     p = clamp(p || 0, 0, leaf.pages - 1);
-    leaf.flow.style.transform = leaf.mk.style.transform = `translate(${-p * W}px,0)`;
+    leaf.flow.style.transform = leaf.mk.style.transform = leaf.sk.style.transform = `translate(${-p * W}px,0)`;
     leaf.at = { c, p }; this.R.decorate(leaf);
     return { c, p, o: pic ? null : loc.o };
   }

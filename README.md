@@ -20,6 +20,7 @@ node tools/build.mjs
 
 - `js/epub.js` EPUB okuma, `js/pdf.js` PDF çizimi ve metne çevirme
 - `js/liquid.js` sıvı cam sekmeler, sürgüler ve düğmeler, `js/motion.js` açılış ve kapak animasyonları
+- `js/select.js` kelime seçimi, `js/covers.js` kapak ve bitirme kartı
 - `js/viewer.js` resim büyütücü, `js/terms.js` “Bu neydi?” araması
 - `js/pager.js` sayfa geçişleri, `js/views.js` sayfalama
 - `js/reader.js` okuma ekranı, `js/library.js` kitaplık, `js/settings.js` tema ve ışık

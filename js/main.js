@@ -13,6 +13,7 @@ const reader = new Reader((b, l) => lib.refresh().catch(e => console.error(e)).t
 reader.makeCover = cover; liquidPress();
 const lib = new Library(async (b, loc) => { if (loc) { b.pos = loc; if (b.type === 'pdf') b.mode = 'text'; } await reader.open(b); });
 lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl));
+lib.card = b => reader.finishCard(b);
 window.kitaplik = { lib, reader };
 
 // Klavye kapanınca iOS'un kaydırdığı görünümü yerine oturt

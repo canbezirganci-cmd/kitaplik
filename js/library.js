@@ -5,7 +5,9 @@ import * as db from './db.js';
 import { S, save, applyLight } from './settings.js';
 import { lightControls, slider } from './panel.js';
 import { EpubDoc } from './epub.js';
-import { importPdf } from './pdf.js';
+import { importPdf, openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
+import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.js';
+import { pictureGrid } from './gallery.js';
 import { makeBackup, restore, shareFile } from './backup.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
@@ -51,7 +53,13 @@ export class Library {
     } catch (e) { console.error(e); }
     if (L.length) this.draw(true);
   }
-  async refresh() { await this.load(); await this.draw(true); }
+  async refresh() { await this.load(); await this.draw(true); this.dress().catch(e => console.error(e)); }
+  // İlk sayfası düz yazı olan PDF'lere renkli kapak (kitap başına bir kez bakılır)
+  async dress() {
+    if (this.dressing) return; this.dressing = true; let n = 0;
+    try { for (const b of this.books) if (b.type === 'pdf' && !b.cvk) { b.cvk = 1; if (b.cover && await isPlain(b.cover)) { b.art = hash(b.title); b.cover = await makeCover({ title: b.title, author: b.author }); await db.putCover(b.id, b.cover); this.covers.set(b.id, b.cover); n++; } await db.putBook(b); } } finally { this.dressing = false; }
+    if (n) this.draw(true);
+  }
   go(t) {
     const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
     this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 26}px)` }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
@@ -62,8 +70,8 @@ export class Library {
   }
   recent() { return this.books.filter(b => b.opened && !b.done).sort((a, b) => b.opened - a.opened); }
   async ambient() { // son kitabın kapağından yayılan ışık
-    const b = this.recent()[0] || this.books[0], x = this.glow.getContext('2d'); if (this.lit === (b?.id || '-')) return; this.lit = b?.id || '-'; x.fillStyle = '#3b2413'; x.fillRect(0, 0, 12, 18);
-    if (b?.cover) { const u = URL.createObjectURL(b.cover), i = new Image(); i.src = u; try { await i.decode(); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, 12, 18); } catch { /* düz renk kalır */ } URL.revokeObjectURL(u); }
+    const b = this.recent()[0] || this.books[0], x = this.glow.getContext('2d'); const key = b ? b.id + (b.cover?.size || 0) : '-'; if (this.lit === key) return; this.lit = key; x.fillStyle = '#3b2413'; x.fillRect(0, 0, 12, 18);
+    if (b?.cover) { const u = URL.createObjectURL(b.cover), i = new Image(); i.src = u; try { await i.decode(); x.imageSmoothingQuality = 'high'; if ((await coverStats(b.cover)).sat < .1) { const g = x.createLinearGradient(0, 0, 12, 18), H = HUES[hash(b.title) % HUES.length]; g.addColorStop(0, H); g.addColorStop(1, '#1a120c'); x.fillStyle = g; x.fillRect(0, 0, 12, 18); } else x.drawImage(i, 0, 0, 12, 18); } catch { /* düz renk kalır */ } URL.revokeObjectURL(u); }
   }
   head(t, ...r) { return h('header.lh', h('h1', t), h('div.hr', r)); }
 
@@ -107,14 +115,31 @@ export class Library {
     menu(b.title, [
       { icon: 'edit', label: 'Adını ve kapağını düzenle', run: () => this.edit(b) },
       b.done ? { icon: 'undo', label: 'Bitmedi olarak işaretle', run: () => this.upd(b, { done: 0 }) } : { icon: 'check', label: 'Bitti olarak işaretle', run: () => this.upd(b, { done: Date.now(), opened: b.opened || Date.now() }) },
+      b.done && { icon: 'image', label: 'Bitirme kartı', run: () => this.card(b) },
       { icon: 'note', label: 'Notlarını paylaş', run: () => this.shareNotes(b) },
       { icon: 'trash', label: 'Sil', danger: true, run: async () => { if (await ask('Kitap silinsin mi?', `“${b.title}” ve içindeki notların bu telefondan silinir.`, 'Sil', true)) { await db.delBook(b.id); this.refresh(); } } }]);
   }
   async upd(b, x) { Object.assign(b, x); if (x.cover) { await db.putCover(b.id, x.cover); this.covers.set(b.id, x.cover); } await db.putBook(b); this.refresh(); }
   edit(b) {
-    const t = h('input', { id: 'kitap-adi', type: 'text' }), a = h('input', { id: 'kitap-yazar', type: 'text', placeholder: 'Yazar' }), f = h('input', { id: 'kitap-kapak', type: 'file', accept: 'image/*' }); t.value = b.title; a.value = b.author || ''; let cv;
-    f.addEventListener('change', async () => { cv = await smallCover(f.files[0]); toast(cv ? 'Kapak hazır, Kaydet’e dokun' : 'Bu resim açılamadı'); });
-    const s = sheet([h('h3.mt', 'Kitabı düzenle'), h('label.fl', { for: 'kitap-adi' }, 'Ad'), t, h('label.fl', { for: 'kitap-yazar' }, 'Yazar'), a, h('label.btn.wide', { for: 'kitap-kapak' }, 'Fotoğraflardan kapak seç'), f, h('div.acts', h('button.btn', { type: 'button', onclick: () => s.close() }, 'Vazgeç'), h('button.btn.pri', { type: 'button', onclick: () => { this.upd(b, { title: t.value.trim() || b.title, author: a.value.trim(), ...(cv ? { cover: cv } : {}) }); s.close(); } }, 'Kaydet'))]); f.hidden = true;
+    const t = h('input', { id: 'kitap-adi', type: 'text' }), a = h('input', { id: 'kitap-yazar', type: 'text', placeholder: 'Yazar' }), f = h('input', { id: 'kitap-kapak', type: 'file', accept: 'image/*' }); t.value = b.title; a.value = b.author || ''; f.hidden = true;
+    let cv = null, art = b.art || 0, seed = b.art || hash(b.title), url = ''; const box = h('div.ecov'), name = () => ({ title: t.value.trim() || b.title, author: a.value.trim() });
+    const put = (c, s) => { if (!c) return toast('Bu resim açılamadı'); cv = c; art = s || 0; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(c); const i = h('img', { src: url, alt: '' }), n = h('div.cover', i); box.replaceChildren(n); n.animate?.([{ transform: 'rotateY(70deg) scale(.92)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); }; box.append(cover(b));
+    f.addEventListener('change', async () => put(await smallCover(f.files[0]))); const opt = (ic, l, run) => h('button', { type: 'button', onclick: () => run().catch(e => { console.error(e); busy(); toast(e.message || 'Olmadı'); }) }, icon(ic), h('span', l));
+    const s = sheet([h('h3.mt', 'Kitabı düzenle'), h('div.erow', box, h('div.menu', opt('undo', 'Yeni kapak üret', async () => { seed = (seed * 31 + 1009) >>> 0; put(await makeCover({ ...name(), seed }), seed); }), opt('books', 'Kitaptan resim seç', () => this.pickPicture(b, async src => { const i = await loadImg(src), p = i.naturalWidth / i.naturalHeight; put(p < .82 ? await smallCover(await (await fetch(src)).blob()) : await makeCover({ ...name(), img: src })); })), opt('image', 'Fotoğraflardan seç', async () => f.click()), opt('page', 'Asıl kapağa dön', async () => { busy('Kapak alınıyor…'); const buf = await db.get('files', b.id), r = b.type === 'pdf' ? await importPdf(buf, b.title) : await EpubDoc.import(buf, b.title); busy(); if (!r.cover) throw new Error('Kitabın kendi kapağı yok'); put(await smallCover(r.cover)); }))),
+      h('label.fl', { for: 'kitap-adi' }, 'Ad'), t, h('label.fl', { for: 'kitap-yazar' }, 'Yazar'), a, f, h('div.acts', h('button.btn', { type: 'button', onclick: () => s.close() }, 'Vazgeç'), h('button.btn.pri', { type: 'button', onclick: async () => { const n = name(); if (art && (cv || n.title !== b.title || n.author !== (b.author || ''))) cv = await makeCover({ ...n, seed: art }); this.upd(b, { ...n, art, cvk: 1, ...(cv ? { cover: cv } : {}) }); s.close(); } }, 'Kaydet'))], { onclose: () => url && URL.revokeObjectURL(url) });
+  }
+  async pickPicture(b, use) {
+    busy('Resimler açılıyor…'); let doc = null, open = true;
+    try {
+      const buf = await db.get('files', b.id);
+      if (b.type === 'epub') doc = new EpubDoc(buf, b.info);
+      else {
+        let x = await db.get('texts', b.id); if (x && x.v !== TEXT_VER) throw new Error('Önce kitabı bir kez aç, sonra dene'); const pages = new PdfPages(await openPdf(buf));
+        if (!x) { x = await extractText(pages.pdf, p => busy(`Resimler aranıyor ${pct(p)}`)); await db.put('texts', x, b.id); b.tv = TEXT_VER; await db.putBook(b); } doc = new PdfTextDoc(pages, x);
+      }
+    } finally { busy(); }
+    const box = h('div.scroll', h('p.empty', 'Resimler toplanıyor…')), s = sheet([h('h3.mt', 'Kapak olacak resme dokun'), box], { cls: 'tall', onclose: () => { open = false; setTimeout(() => doc.destroy(), 1500); } });
+    pictureGrid(box, doc, { alive: () => open, label: p => p.cap, pick: async p => { busy('Kapak hazırlanıyor…'); try { const src = await p.full(); if (src) await use(src); } catch (e) { console.error(e); toast('Bu resim kullanılamadı'); } busy(); s.close(); } }).catch(e => console.error(e));
   }
 
   // ---- içe aktarma
@@ -139,8 +164,21 @@ export class Library {
 
   // ---- notlar
   async notes() {
-    const N = (await db.all('notes')).filter(n => n.type === 'hl'), by = this.books.map(b => [b, N.filter(n => n.book === b.id).sort((a, c) => a.pct - c.pct)]).filter(x => x[1].length).sort((a, b) => Math.max(...b[1].map(n => n.at)) - Math.max(...a[1].map(n => n.at)));
-    return [this.head('Notlar'), by.length ? by.map(([b, L]) => h('section.nb', h('div.nh', cover(b), h('div', h('h2', b.title), h('small', `${L.length} alıntı`)), ibtn('share', 'Notları paylaş', () => this.shareNotes(b))), L.map(n => h('button.nq', { type: 'button', style: { '--c': COLORS[n.color] }, onclick: () => this.openBook(b, { c: n.c, o: n.s }) }, h('p', n.text), n.note && h('em', n.note), h('small', [n.title, pct(n.pct)].filter(Boolean).join(', ')))))) : h('div.none', h('h2', 'Henüz notun yok'), h('p', 'Okurken bir cümleye basılı tut ve renk seç. Altını çizdiğin her şey burada toplanır.'))];
+    const N = (await db.all('notes')).filter(n => n.type === 'hl'), T = new Map(this.books.map(b => [b.id, b]));
+    if (!N.some(n => T.has(n.book))) return [this.head('Notlar'), h('div.none', h('h2', 'Henüz notun yok'), h('p', 'Okurken bir kelimeye basılı tut, parmağını kaydırıp cümleyi al ve renk seç. Hepsi burada toplanır.'))];
+    const list = h('div'), f = this.nf ||= { q: '', c: '', open: new Set() }, inp = h('input', { id: 'not-ara', type: 'search', placeholder: 'Notlarda ara', autocomplete: 'off', 'aria-label': 'Notlarda ara' }), info = h('span'); inp.value = f.q;
+    const hi = (x, q) => { const i = q ? lower(x).indexOf(q) : -1; return i < 0 ? [x] : [x.slice(0, i), h('mark', x.slice(i, i + q.length)), x.slice(i + q.length)]; };
+    const draw = () => {
+      const q = lower(f.q.trim()), L = N.filter(n => T.has(n.book) && (!f.c || (f.c === 'not' ? n.note : n.color === f.c)) && (!q || lower([n.text, n.note, n.title, T.get(n.book).title].join(' ')).includes(q))), by = new Map(); for (const n of L) (by.get(n.book) || by.set(n.book, []).get(n.book)).push(n);
+      info.textContent = q || f.c ? `${L.length} not bulundu` : `${L.length} not`; const G = [...by].sort((a, b) => Math.max(...b[1].map(n => n.at)) - Math.max(...a[1].map(n => n.at)));
+      list.replaceChildren(...(G.length ? G.map(([id, M]) => {
+        const b = T.get(id), all = q || f.c || f.open.has(id) || M.length <= 4; M.sort((x, y) => x.pct - y.pct); const show = all ? M : [...M].sort((x, y) => y.at - x.at).slice(0, 3).sort((x, y) => x.pct - y.pct);
+        return h('section.nb', h('div.nh', cover(b), h('div', h('h2', b.title), h('small', `${M.length} not`)), ibtn('share', 'Notları paylaş', () => this.shareNotes(b))), show.map(n => h('button.nq', { type: 'button', style: { '--c': COLORS[n.color] }, onclick: () => this.openBook(b, { c: n.c, o: n.s }) }, h('p', hi(n.text, q)), n.note && h('em', hi(n.note, q)), h('small', [n.title, pct(n.pct)].filter(Boolean).join(', ')))), !all && h('button.btn.wide', { type: 'button', onclick: () => { f.open.add(id); draw(); } }, `${M.length - 3} not daha`));
+      }) : [h('p.empty', 'Aradığın gibi bir not yok.')]));
+    };
+    inp.addEventListener('input', () => { f.q = inp.value; draw(); });
+    const dots = h('div.nf', [['', 'Hepsi'], ...Object.entries(COLORS), ['not', 'Yazdıklarım']].map(([k, v]) => h((k && k !== 'not' ? 'button.dot' : 'button.chip') + (f.c === k ? '.on' : ''), { type: 'button', 'data-c': k, 'aria-label': k && k !== 'not' ? k + ' olanlar' : v, style: k && k !== 'not' ? { '--c': v } : null, onclick: e => { f.c = f.c === k ? '' : k; dots.querySelectorAll('button').forEach(d => d.classList.toggle('on', d.dataset.c === f.c)); draw(); } }, k && k !== 'not' ? null : v)));
+    draw(); return [this.head('Notlar', info), h('div.sbox', icon('search'), inp), dots, list];
   }
   async shareNotes(b) {
     const L = (await db.notesOf(b.id)).filter(n => n.type === 'hl').sort((a, c) => a.pct - c.pct); if (!L.length) return toast('Bu kitapta notun yok');
