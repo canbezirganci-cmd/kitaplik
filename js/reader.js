@@ -129,6 +129,7 @@ export class Reader {
     const t = theme(), s = this.root.style; this.root.classList.toggle('dk', !!t.dark);
     for (const [k, v] of Object.entries({ '--paper': t.paper, '--ink': t.ink, '--ff': (FONTS[S.font] || FONTS.literata).f, '--lh': S.lh, '--fw': S.weight, '--al': S.align })) s.setProperty(k, v);
     if (this.book) setBack(t.paper);
+    const k = S.blend ? S.theme : ''; if (this.doc?.lazy && this.view && this.inkFor !== k) for (const l of this.leaves()) if (l.flow) this.doc.lazy(l.flow, S.blend ? t : null); this.inkFor = k;
   }
   css() { const n = this.doc.css?.size || 0; if (n !== this.cssN) { this.cssN = n; const t = this.doc.styles(); if ($('#pubcss').textContent !== t) $('#pubcss').textContent = t; } }
 

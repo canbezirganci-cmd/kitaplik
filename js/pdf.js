@@ -29,6 +29,25 @@ function tint(ctx, w, h, th, darkSrc, bg) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
+// Düz zeminli çizimi sayfaya karıştırır: zemini kâğıda, siyah-beyaz çizgiyi mürekkebe uydurur.
+// Fotoğraf, renkli şekil ve gölgeli resimler ters çevrilmez. Uygun değilse null döner.
+export function blendFigure(c, th) {
+  const x = c.getContext('2d'), w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data, st = Math.max(1, Math.round(Math.min(w, h) / 260)), at = (i, j) => { const k = (j * w + i) * 4; return [d[k], d[k + 1], d[k + 2]]; }, L = p => p[0] * .3 + p[1] * .6 + p[2] * .1, ring = [];
+  const m = Math.max(2, Math.round(Math.min(w, h) * .012)); for (let i = m; i < w - m; i += st) ring.push(at(i, m), at(i, h - 1 - m)); for (let j = m; j < h - m; j += st) ring.push(at(m, j), at(w - 1 - m, j)); if (ring.length < 20) return null;
+  // zemin: resimde en çok geçen ton (çerçeve çizgileri kenara değse de bulunur)
+  const G = new Array(16).fill(0), all = []; for (let j = 0; j < h; j += st) for (let i = 0; i < w; i += st) { const p = at(i, j); all.push(p); G[Math.min(15, L(p) >> 4)]++; } const n = all.length, g = G.indexOf(Math.max(...G)), B = all.filter(p => L(p) >> 4 === g), b = [0, 1, 2].map(k => B.map(p => p[k]).sort((q, r) => q - r)[B.length >> 1]), dark = L(b) < 90; if (!dark && L(b) < 165) return null;
+  const near = p => Math.abs(p[0] - b[0]) + Math.abs(p[1] - b[1]) + Math.abs(p[2] - b[2]) < 54, edge = ring.filter(near).length / ring.length, same = all.filter(near).length / n, far = dark ? 255 - L(b) : L(b), T = all.map(p => Math.abs(L(p) - L(b)) / far), top = [...T].sort((q, r) => q - r)[Math.floor(n * .985)] || 1;
+  const sat = all.reduce((q, p) => q + (Math.max(...p) - Math.min(...p)) / 255, 0) / n, mid = T.filter(t => t > top * .22 && t < top * .72).length / n;
+  const line = same > .5 && edge > .22 && sat < .07 && mid < .17 && top > .35; if (!line && (edge < .62 || same < .12 || dark !== !!th.dark)) return null;
+  const f = (op, q) => { x.globalCompositeOperation = op; x.fillStyle = typeof q === 'string' ? q : `rgb(${q.map(v => Math.round(Math.max(0, Math.min(255, v))))})`; x.fillRect(0, 0, w, h); }; x.setTransform(1, 0, 0, 1, 0, 0);
+  if (line) { // önce “siyah zeminde beyaz çizgi” yap, çizgiyi tam parlaklığa getir, sonra temaya boya
+    if (!dark) f('difference', '#fff'); f('difference', dark ? b : b.map(v => 255 - v)); f('saturation', '#808080'); const v = Math.max(60, Math.min(255, top * far)); f('color-dodge', [255 - v, 255 - v, 255 - v]);
+    if (th.dark) { f('multiply', th.ink); f('lighten', th.paper); } else { f('difference', '#fff'); f('lighten', th.ink); f('multiply', th.paper); }
+  } else if (dark) { f('difference', b); f('multiply', '#e4e4e4'); f('screen', th.paper); } else { f('color-dodge', b.map(v => 255 - v)); f('multiply', th.paper); }
+  x.globalCompositeOperation = 'source-over';
+  return { line };
+}
+
 export class PdfPages {
   kind = 'page';
   constructor(pdf) { this.pdf = pdf; this.n = pdf.numPages; this.crop = null; this.darkSrc = false; this.cache = new Map(); this.sizes = new Map(); }
@@ -336,7 +355,18 @@ export class PdfTextDoc {
     }
     return this.figs.get(id);
   }
-  lazy(root) { for (const i of root.querySelectorAll('img[data-f]')) this.figure(i.dataset.f).then(u => { if (u) { i.src = u; i.classList.add('ok'); } }); }
+  // Sayfanın içindeki resim: temaya göre zemini karıştırılmış hali
+  inline(key, th) {
+    if (!th) return this.figure(key).then(u => u && { u }); const id = key + '~' + th.paper + th.ink;
+    if (!this.figs.has(id)) {
+      const [pg, ...b] = key.split(',').map(Number), job = this.line.then(async () => {
+        if (this.dead) return null; const cv = await this.pages.region(pg, b); let r = null; try { r = blendFigure(cv, th); } catch (e) { console.warn(e); } const bl = await new Promise(k => cv.toBlob(k, r?.line ? 'image/png' : 'image/jpeg', .93)); cv.width = 0;
+        const u = URL.createObjectURL(bl); if (this.dead) { URL.revokeObjectURL(u); return null; } this.urls.push(u); return { u, bl: !!r };
+      }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(id); return null; }); this.line = job; this.figs.set(id, job);
+    }
+    return this.figs.get(id);
+  }
+  lazy(root, th) { for (const i of root.querySelectorAll('img[data-f]')) { const me = i.want = {}; this.inline(i.dataset.f, th).then(r => { if (r && i.want === me) { i.src = r.u; i.classList.add('ok'); i.classList.toggle('bl', !!r.bl); } }); } }
   chapter(c) {
     if (!this.cache.has(c)) {
       this.cache.set(c, (async () => {

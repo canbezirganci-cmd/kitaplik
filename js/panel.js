@@ -41,6 +41,7 @@ export function settingsPanel(R, start) {
         slider('satir', 'Satır aralığı', 'rows', Math.round(S.lh * 100), { min: 120, max: 220, step: 5, fmt: v => (v / 100).toFixed(2).replace('.', ','), input: v => { S.lh = v / 100; re(0, 140); } }),
         slider('kenar', 'Kenar boşluğu', null, S.mx, { min: 10, max: 60, step: 2, fmt: v => v, input: v => { S.mx = v; re(0, 140); } }),
         toggle('yasla', 'İki yana yasla', null, S.align === 'justify', v => { S.align = v ? 'justify' : 'left'; re(); }),
+        pdf && toggle('karis', 'Çizimleri sayfaya karıştır', 'Zeminleri temanın rengine uyar', S.blend, v => { S.blend = v; save(); R.paint(); }),
         toggle('hece', 'Hecele', 'Satır sonlarında kelimeleri böler', S.hyph, v => { S.hyph = v; re(true); })]]],
     gecis: ['Geçiş', () => [
       pick('turns', TURNS, S.turn, k => { S.turn = k; re(true); }, (v, k) => [h('i.tv.t-' + k, h('u'), h('u')), h('b', v.n), h('small', v.d)]),

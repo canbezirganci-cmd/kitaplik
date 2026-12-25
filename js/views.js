@@ -28,7 +28,7 @@ function fontRatio(flow, ix, doc) {
 function mount(host, master, doc, w, hh) {
   const flow = h('div.flow.pub', master.cloneNode(true));
   const mk = h('div.mks'), sk = h('div.mks.sks'); host.replaceChildren(mk, sk, flow); flow.style.fontSize = S.size + 'px';
-  sizeImages(flow, w, hh); doc.lazy?.(flow);
+  sizeImages(flow, w, hh); doc.lazy?.(flow, S.blend ? theme() : null);
   const ix = indexText(flow), r = fontRatio(flow, ix, doc); if (Math.abs(r - 1) > .03) flow.style.fontSize = (S.size / r).toFixed(2) + 'px';
   return { flow, ix, mk, sk, refs: null };
 }
