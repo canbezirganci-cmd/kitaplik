@@ -17,6 +17,7 @@ import { Picker, snap, textBetween } from './select.js';
 import { pictureGrid } from './gallery.js';
 import { finishCard } from './covers.js';
 import { shareFile } from './backup.js';
+import { applyPaper, Tilt } from './paper.js';
 import { termRegex, passage, defScore } from './terms.js';
 import { makeRange, offsetOf, indexText, lineRects, plain, tidy, lower } from './text.js';
 
@@ -35,7 +36,8 @@ export class Reader {
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
     this.selbar = h('div.selbar.glass', Object.entries(COLORS).map(([k, c]) => h('button.dot', { type: 'button', 'aria-label': 'Altını çiz: ' + k, style: { '--c': c }, onclick: () => this.addHl(k) })),
       h('i.sep'), ibtn('ai', 'Asistana sor', () => { const s = this.sel; this.unpick(); if (s) openAssistant(this, { sel: { ...s } }); }), ibtn('what', 'Bu neydi?', () => this.lookup()), ibtn('wiki', 'Vikipedi', () => { const t = this.sel?.text; this.unpick(); if (t) openWiki(t); }), ibtn('note', 'Not ekle', () => this.addHl('sari', true)), ibtn('copy', 'Kopyala', () => this.copySel()));
-    this.root.replaceChildren(this.stage, this.backBtn, this.top, this.bot, this.selbar, this.hud);
+    this.tiltEl = h('div.tilt', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i.sh')); this.tilt = new Tilt(this.tiltEl);
+    this.root.replaceChildren(this.stage, this.tiltEl, this.backBtn, this.top, this.bot, this.selbar, this.hud);
     this.range.addEventListener('input', () => { const t = this.fromPct(this.range.value / 1000); this.tip.replaceChildren(h('b', this.chapTitle(t) || this.book.title), h('span', this.isPage() ? `Sayfa ${t.pg + 1}` : pct(this.range.value / 1000))); this.tip.classList.add('on'); });
     this.range.addEventListener('change', () => { this.tip.classList.remove('on'); this.goto(this.fromPct(this.range.value / 1000)); });
     this.pick = new Picker(this); this.gestures();
@@ -120,7 +122,7 @@ export class Reader {
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
   close() { if (!this.book || this.closing) return; this.persist(); closeSheets(); this.idle(); const b = this.book, l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); this.onClose(b, l); }
   teardown() {
-    clearTimeout(this.closing); this.closing = 0; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
+    clearTimeout(this.closing); this.closing = 0; this.tilt.stop(); this.tiltAsked = false; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
     if (this.doc) this.doc.destroy(); else this.pages?.destroy(); this.doc = this.pages = this.book = this.src = null; this.lock?.release?.().catch(() => {}); this.lock = null; $('#pubcss').textContent = '';
   }
@@ -128,6 +130,7 @@ export class Reader {
   paint() {
     const t = theme(), s = this.root.style; this.root.classList.toggle('dk', !!t.dark);
     for (const [k, v] of Object.entries({ '--paper': t.paper, '--ink': t.ink, '--ff': (FONTS[S.font] || FONTS.literata).f, '--lh': S.lh, '--fw': S.weight, '--al': S.align })) s.setProperty(k, v);
+    applyPaper(this, !!t.dark).catch(e => console.warn(e));
     if (this.book) setBack(t.paper);
     const k = S.blend ? S.theme : ''; if (this.doc?.lazy && this.view && this.inkFor !== k) for (const l of this.leaves()) if (l.flow) this.doc.lazy(l.flow, S.blend ? t : null); this.inkFor = k;
   }
@@ -196,6 +199,7 @@ export class Reader {
 
   // ================= yaprak üstü/altı bilgi
   decorate(l) {
+    const g = ((l.at.pg ?? l.at.c * 131 + l.at.p) + 1) * 7919; l.el?.style.setProperty('--gx', -(g % 251) + 'px'); l.el?.style.setProperty('--gy', -((g >> 3) % 239) + 'px'); // her sayfa dokunun başka yerinden
     if (l.at.pg != null) { l.hd.textContent = ''; this.footPage(l.ft, l.at.pg); return; }
     const { c, p } = l.at, k = p / l.pages; l.hd.textContent = p === 0 && c === 0 ? '' : this.chapTitle({ c, o: k * this.doc.ch[c].len + 1 }) || this.book.title; this.foot(l.ft, c, k, l.pages - p - 1);
   }
@@ -281,6 +285,7 @@ export class Reader {
     st.addEventListener('contextmenu', e => { if (this.isPage() || e.pointerType === 'touch' || t) e.preventDefault(); });
   }
   tap(x, y, el) {
+    if (S.tilt && S.paper !== 'none' && !this.tilt.on && !this.tiltAsked) { this.tiltAsked = true; this.tilt.ask(); }
     const now = Date.now();
     if (this.isPage() && this.view.L) { // çift dokunuş: yakınlaştır
       if (this.dbl && now - this.dbl.t < 280 && Math.hypot(x - this.dbl.x, y - this.dbl.y) < 40) { clearTimeout(this.dbl.id); this.dbl = null; if (this.zoomK > 1.01) this.zoomTo(1, 0, 0, true); else this.zoomTo(2.2, (this.stage.clientWidth / 2 - x) * 1.2, (this.stage.clientHeight / 2 - y) * 1.2, true); return this.zoomEnd(); }

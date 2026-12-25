@@ -2,7 +2,7 @@ import { $, clamp } from './util.js';
 export const DEF = {
   theme: 'krem', font: 'literata', size: 19, weight: 400, lh: 1.55, mx: 26, align: 'justify', hyph: true,
   turn: 'slide', warm: 0.15, dim: 0, auto: false, from: '20:00', to: '07:00', edge: true, awake: true,
-  goal: 20, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent',
+  goal: 20, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent',
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ayar') || '{}'); } catch { /* varsayılanlar */ }
@@ -13,6 +13,7 @@ export const THEMES = {
   beyaz: { n: 'Beyaz', paper: '#ffffff', ink: '#1b1b1d' },
   krem: { n: 'Krem', paper: '#f9f3e7', ink: '#2e2822' },
   sepya: { n: 'Sepya', paper: '#ecdcc0', ink: '#43331f' },
+  ekagit: { n: 'E-kâğıt', paper: '#dbd9d1', ink: '#262523' },
   gri: { n: 'Gri', paper: '#47484b', ink: '#e2e2e4', dark: true },
   gece: { n: 'Gece', paper: '#19191b', ink: '#c9c9cc', dark: true },
   siyah: { n: 'Siyah', paper: '#000000', ink: '#b4b4b8', dark: true },

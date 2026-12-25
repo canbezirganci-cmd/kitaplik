@@ -35,10 +35,12 @@ export class Pager {
     })().catch(e => { console.error(e); });
   }
   rest() {
+    this.root.classList.remove('mv');
     this.flap.style.display = this.shade.style.display = 'none';
     this.L.forEach((l, i) => { const s = l.el.style; s.clipPath = ''; s.zIndex = i === 1 ? 2 : 1; s.transform = i === 1 ? 'none' : `translate3d(${(i - 1) * (this.W + 8)}px,0,0)`; s.boxShadow = ''; l.el.classList.toggle('cur', i === 1); });
   }
   draw(dir, t) {
+    this.root.classList.add('mv');
     const W = this.W, [p, c, n] = this.L;
     if (this.mode !== 'curl') {
       const o = dir > 0 ? n : p; c.el.style.transform = `translate3d(${-dir * t * W}px,0,0)`; o.el.style.transform = `translate3d(${dir * (1 - t) * W}px,0,0)`; o.el.style.boxShadow = c.el.style.boxShadow = '0 0 18px rgba(0,0,0,.18)'; return;

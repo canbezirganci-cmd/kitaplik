@@ -1,6 +1,7 @@
 // Işık + yazı + düzen + geçiş ayarları (okurken canlı önizlemeli).
 import { $, h, icon, sheet, clamp, pct } from './util.js';
 import { liquidRange, liquidSeg } from './liquid.js';
+import { PAPERS, texture, tile } from './paper.js';
 import { S, save, THEMES, FONTS, TURNS, applyLight, nightLevel } from './settings.js';
 
 export function slider(id, label, ic, val, { min = 0, max = 100, step = 1, cls = '', fmt = v => '%' + v, input, change }) {
@@ -35,6 +36,12 @@ export function settingsPanel(R, start) {
       slider('boy', 'Yazı boyutu', 'aa', S.size, { min: 13, max: 34, fmt: v => v, input: v => { S.size = v; re(0, 140); } }),
       pick('fonts', FONTS, S.font, k => { S.font = k; re(); }, v => [h('b', { style: { 'font-family': v.f } }, 'Aa'), h('span', v.n)]),
       slider('kalin', 'Kalınlık', null, S.weight, { min: 300, max: 700, step: 50, fmt: v => v < 400 ? 'İnce' : v === 400 ? 'Normal' : v < 600 ? 'Dolgun' : 'Kalın', input: v => { S.weight = v; re(0, 140); } })]],
+    kagit: ['Kâğıt', () => {
+      const box = pick('papers', PAPERS, S.paper, k => { S.paper = k; save(); R.paint(); if (k === 'none' || !S.tilt) R.tilt.stop(); }, (v, k) => [h('i', { 'data-t': k }), h('b', v.n), h('small', v.d)]);
+      (async () => { for (const i of box.querySelectorAll('i[data-t]')) if (i.dataset.t !== 'none') { const t = await texture(i.dataset.t); i.style.setProperty('--grain', `url(${t.grain})`); i.style.backgroundSize = tile() + 'px'; await new Promise(r => setTimeout(r)); } })();
+      return [box, slider('doku', 'Doku', null, Math.round(S.grain * 100), { min: 10, max: 100, input: v => { S.grain = v / 100; R.paint(); } }),
+        toggle('baski', 'Baskı hissi', 'Harfler kâğıda oturmuş görünür', S.inky, v => { S.inky = v; save(); R.paint(); }),
+        toggle('egim', 'Eğince ışık kaysın', 'Telefonu oynatınca doku kabarır. iPhone her açılışta izin sorabilir', S.tilt, async v => { S.tilt = v; save(); if (v) { const ok = await R.tilt.ask(); if (!ok) { S.tilt = false; save(); const i = $('#egim'); if (i) i.checked = false; } } else R.tilt.stop(); R.paint(); })]; }],
     duzen: ['Düzen', () => [
       pdf && h('div.seg2', h('span', 'PDF görünümü'), liquidSeg([['text', 'Metin'], ['page', 'Sayfa']], R.book.mode, k => R.setMode(k))),
       page ? [toggle('kirp', 'Boş kenarları kırp', 'Yazı daha büyük görünür', S.crop, v => { S.crop = v; re(); }), toggle('boya', 'Renkleri temaya uydur', 'Resimli PDF’lerde kapatmak isteyebilirsin', S.tint, v => { S.tint = v; re(); })] : [
