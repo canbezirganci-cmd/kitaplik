@@ -6,6 +6,9 @@ export const ease = t => t * t * (3 - 2 * t), step = (a, b, v) => ease(clamp((v 
 export function noise1(seed) { const R = rng(seed), g = Float32Array.from({ length: 256 }, () => R() * 2 - 1); return x => { const i = Math.floor(x), t = ease(x - i); return g[i & 255] * (1 - t) + g[(i + 1) & 255] * t; }; }
 export function noise2(seed) { const R = rng(seed), g = Float32Array.from({ length: 4096 }, () => R() * 2 - 1), at = (x, y) => g[(y & 63) * 64 + (x & 63)]; return (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = ease(x - i), t = ease(y - j); return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t; }; }
 export const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+export const still = matchMedia('(prefers-reduced-motion:reduce)');
+// 0…1 arası renk geçişi, 256 adımlık tabloya dökülür (nokta başına dizi üretmek telefonu yorar)
+export const ramp = f => { const t = new Uint8ClampedArray(768); for (let i = 0; i < 256; i++) t.set(f(i / 255), i * 3); return t; };
 export const blobUrl = c => new Promise(r => c.toBlob(b => r(b ? URL.createObjectURL(b) : ''), 'image/png'));
 // Yuvarlak kutunun sınırına içeriden uzaklık (dışarıda eksi)
 export const inside = ({ x, y, w, h, r }, px, py) => { const dx = Math.abs(px - x - w / 2) - w / 2 + r, dy = Math.abs(py - y - h / 2) - h / 2 + r; return r - Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - Math.min(Math.max(dx, dy), 0); };
@@ -22,6 +25,11 @@ export class Surface {
   flush() { if (this.m) { this.light(...this.m); this.m = null; } }
   depth(x, y, r = 9) { const q = this.q; let s = 0, n = 0; for (let j = (y - r) * q | 0; j < (y + r) * q; j += 3) for (let i = (x - r) * q | 0; i < (x + r) * q; i += 3) if (i >= 0 && j >= 0 && i < this.w && j < this.h) { s += this.H[j * this.w + i]; n++; } return n ? s / n : 0; }
   full() { this.H.set(this.T); this.light(); }
+  // Parmağın bıraktığı ısı ya da ışık (E) bu bölgede söner; tau: saniye
+  warm(x0, y0, x1, y1) { const g = this.hot; this.hot = g ? [Math.min(g[0], x0), Math.min(g[1], y0), Math.max(g[2], x1), Math.max(g[3], y1)] : [x0, y0, x1, y1]; }
+  chill(dt, tau) { const hr = this.hot; if (!hr) return false; this.wait = (this.wait || 0) + dt; if (this.wait < .05) return true; const { E, w } = this, k = Math.exp(-this.wait / tau); this.wait = 0; /* saniyede 15 adım yeter */ let any = 0; for (let j = hr[1] | 0; j < hr[3]; j++) for (let i = hr[0] | 0; i < hr[2]; i++) { const o = j * w + i; if (E[o] > .015) { E[o] *= k; any = 1; } else E[o] = 0; } this.mark(...hr); if (!any) this.hot = null; return true; }
+  // Sürme hızına göre uç kalınlığı: yavaşken ince çizer, hızlıyken geniş siler
+  nib(dx, dy, tap, min, max) { const now = performance.now(), gap = now - (this.at || 0), sp = tap ? 0 : Math.hypot(dx, dy) / Math.max(8, gap) * 16; if (gap > 3) { this.at = now; this.r = tap ? min : (this.r || min) + (clamp(min + (sp - 9) * 1.5, min, max) - (this.r || min)) * .35; } return this.r; }
   cool() { return false; } // kendi canlandırması olan yüzeyler (köz, ışık izi) sürdükçe true döndürür
 }
 // ---- kar: eğimine göre ışık alır

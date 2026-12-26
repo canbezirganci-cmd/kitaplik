@@ -1,14 +1,18 @@
 // Kış temalarının motoru. Temalar js/tema altında; her biri manzarayı, havadaki parçacıkları ve alt çubuğun
 // parmakla silinen yüzeyini verir. Yalnız kitaplıkta çalışır. Telefonu ısıtmamak için saniyede 30 kare çizilir;
 // kitap ya da panel açıkken, uygulama arka plandayken ve ekrana bir süre dokunulmayınca döngü tamamen durur.
-import { $, h, clamp, sleep } from './util.js';
+import { $, h, clamp, sleep, closeSheets } from './util.js';
 import { S, save, winter, winterId, WINTERS, setBack } from './settings.js';
 import { toggle } from './panel.js';
-import { Snow, noise1, step, canvas, blobUrl } from './tema/ortak.js';
+import { Snow, noise1, step, canvas, blobUrl, still } from './tema/ortak.js';
+import { Fireworks } from './tema/havai.js';
 import kar from './tema/kar.js';
 import bugu from './tema/bugu.js';
+import somine from './tema/somine.js';
+import istanbul from './tema/istanbul.js';
+import kuzey from './tema/kuzey.js';
 
-const THEMES = { kar, bugu }, still = matchMedia('(prefers-reduced-motion:reduce)');
+const THEMES = { kar, bugu, somine, istanbul, kuzey };
 export { winter };
 export const garland = () => THEMES[winterId()]?.header?.();
 export function greeting(d = new Date()) {
@@ -26,8 +30,8 @@ export function winterSettings(lib) { // Ayarlar'daki bölüm: aç/kapat ve tema
     if (box.painted) return; box.painted = true; await sleep(380); for (const k of ids) { if (!box.isConnected) return; $(`[data-k=${k}] i`, box).append(preview(k)); await sleep(20); }
     const c = canvas(300, 400), x = c.getContext('2d'), w = 300 / ids.length; ids.forEach((k, i) => { const p = preview(k), sw = p.height * .75 / ids.length; x.drawImage(p, p.width / 2 - sw / 2 + (k === 'kar' ? p.width * .12 : 0), 0, sw, p.height, i * w, 0, w, 400); }); $('[data-k=gun] i', box).append(c);
   };
-  box.hidden = !winter(); if (winter()) paint();
-  return [toggle('kis', 'Kış teması', 'Alt çubuğa parmağını sür. Okurken görünmez', winter(), v => { S.kis = v; box.hidden = !v; lib.kis.apply(); lib.draw(true); if (v) paint(); }), box];
+  const show = greeting() && h('button.btn.wide', { type: 'button', onclick: () => { closeSheets(); setTimeout(() => lib.kis.celebrate(3), 520); } }, 'Yılbaşı gösterisini izle'), all = h('div', box, show); all.hidden = !winter(); if (winter()) paint();
+  return [toggle('kis', 'Kış teması', 'Alt çubuğa parmağını sür', winter(), v => { S.kis = v; all.hidden = !v; lib.kis.apply(); lib.draw(true); if (v) paint(); }), all];
 }
 
 let dot; // parçacıkların yumuşak noktası
@@ -40,7 +44,7 @@ export class Winter {
     // Kitap, panel ve kapak uçuşu sırasında dur
     const mo = new MutationObserver(() => this.wake()); mo.observe($('#layers'), { childList: true }); mo.observe($('#reader'), { attributes: true, attributeFilter: ['class'] }); document.addEventListener('visibilitychange', () => this.wake());
     addEventListener('pointerdown', this.kick, { passive: true, capture: true }); let y = 0; lib.view.addEventListener('scroll', () => { const t = lib.view.scrollTop, d = clamp(t - y, -60, 60); y = t; if (!this.on) return; this.root.classList.toggle('kaydi', t > 60); this.kick(); this.air?.scroll?.(d); }, { passive: true });
-    this.bindWipe(); new ResizeObserver(() => this.on && this.build()).observe(this.root); this.apply();
+    this.show = new Fireworks(this.root); this.show.onstart = () => { if (this.real) try { localStorage.setItem('yilbasi', this.show.year); } catch { /* dolu */ } this.lib.draw?.(true); }; this.bindWipe(); new ResizeObserver(() => this.on && this.build()).observe(this.root); this.apply();
   }
   apply() { // ayar değişince, gün dönünce ve açılışta
     const id = winterId(), on = !!id;
@@ -53,14 +57,14 @@ export class Winter {
   }
   build() {
     const W = this.root.clientWidth, H = this.root.clientHeight, D = this.lib.dockEl, key = [W, H, D.offsetTop].join(); if (!W || !H || !D.offsetHeight || key === this.size) return; this.size = key; this.W = W; this.H = D.offsetTop + 3; const q = this.q = Math.min(2, devicePixelRatio || 1);
-    while (this.back.children.length > 1) this.back.lastChild.remove(); const info = this.t.scene(this.back.firstChild, W, H, D.offsetTop, q) || {};
+    while (this.back.children.length > 1) this.back.lastChild.remove(); const info = this.t.scene(this.back.firstChild, W, H, D.offsetTop, q, still.matches) || {}; // hareket azaltılmışsa ateş, ışıklar ve vapur durağan çizilir
     for (const [x, y, rx, ry, c, a = .34] of info.glow || []) this.back.append(h('i.isp.ev', { style: { left: x - rx + 'px', top: y - ry + 'px', width: 2 * rx + 'px', height: 2 * ry + 'px', background: `radial-gradient(closest-side,rgba(${c},${a}),rgba(${c},${a * .35}) 50%,transparent)` } }));
     this.sky.width = W * q; this.sky.height = this.H * q; Object.assign(this.sky.style, { width: W + 'px', height: this.H + 'px' });
     // Alt çubuğun yüzeyi: çubuğun ve + düğmesinin ölçüsüne göre
     const up = 96, low = Math.min(26, H - D.offsetTop - D.offsetHeight), box = [...D.children].map(e => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight, r: Math.min(32, e.offsetHeight / 2) })), x0 = Math.min(...box.map(b => b.x)) - 6, x1 = Math.max(...box.map(b => b.x + b.w)) + 6; this.up = up; this.ox = x0; this.oy = D.offsetTop - 22; this.box = box.map(b => ({ ...b, x: b.x - x0, y: b.y + 22 }));
     this.surf = this.t.surface(x1 - x0, D.offsetHeight + 22 + Math.max(4, low), q, this.box);
     this.bh = Math.min(H - D.offsetTop + up, up + D.offsetHeight + 60); this.bar.width = W * q; this.bar.height = this.bh * q; Object.assign(this.bar.style, { width: W + 'px', height: this.bh + 'px', top: D.offsetTop - up + 'px' });
-    this.air = still.matches && !this.t.stillAir ? null : this.t.live(this, info); if (still.matches || this.grown) { this.surf.full(); this.drawBar(); } this.kick();
+    this.air = still.matches ? null : this.t.live(this, info); if (still.matches || this.grown) { this.surf.full(); this.drawBar(); } this.kick();
   }
   // Kitap kapaklarının ve kartların üstündeki sabit kar
   async caps() { if (this.capped) return; this.capped = true; const L = [[132, 9, 11, 5], [132, 8, 9, 83], [132, 10, 12, 140], [350, 8, 9, 33]]; for (const [i, [w, cap, drape, seed]] of L.entries()) { const s = new Snow(w, 40, 2); s.pile({ x: 0, y: 14, w, h: 26, r: i === 3 ? 20 : 6 }, { cap: cap * .8, drape: drape * .8, frost: 0, thick: 5, seed }); s.full(); this.root.style.setProperty('--kar' + i, `url(${await blobUrl(s.c)})`); } }
@@ -69,13 +73,20 @@ export class Winter {
   get free() { return this.on && !document.hidden && !$('#layers').childElementCount && !$('#reader').classList.contains('on'); }
   wake() {
     if (!document.hidden && winterId() !== this.id) { this.apply(); this.lib.draw?.(true); return; } // gün değişti
-    const f = this.free; this.root.classList.toggle('uyku', !f); if (!f) { this.slept ??= performance.now(); this.P = []; this.stop(); return; }
-    if (this.slept != null) { const away = performance.now() - this.slept; this.slept = null; if (away > 60000 && this.grown) this.grow(); this.build(); if (this.surf) this.drawBar(); } this.kick();
+    const f = this.free; this.root.classList.toggle('uyku', !f); if (!f) { this.slept ??= performance.now(); this.P = []; this.stop(); this.show.end(); return; }
+    this.midnight(); if (this.slept != null) { const away = performance.now() - this.slept; this.slept = null; if (away > 60000 && this.grown) this.grow(); this.build(); if (this.surf) this.drawBar(); } this.kick();
   }
   stop() { clearTimeout(this.to); if (this.raf > 0) cancelAnimationFrame(this.raf); this.raf = 0; }
   // Kareler arasında ekranı boşuna uyandırma: silerken her kare, yağarken 30 kare (raf -1: sırada bekliyor)
   next(fast) { this.stop(); if (fast) this.raf = requestAnimationFrame(this.tick); else { this.raf = -1; this.to = setTimeout(() => { this.raf = requestAnimationFrame(this.tick); }, Math.max(0, FPS - 4 - performance.now() + this.last)); } }
-  start() { if (this.on) this.build(); this.ready = true; this.grow(); this.kick(); } // açılış animasyonu bitince
+  start() { if (this.on) this.build(); this.ready = true; this.grow(); this.kick(); this.midnight(); } // açılış animasyonu bitince
+  // Yılbaşı: 31 Aralık'ta son on saniyeyi bekler; kitap okurken geçtiyse ya da uygulama kapalıysa kitaplığa ilk dönüşte oynar
+  midnight() {
+    clearTimeout(this.ny); if (!this.free || !this.ready || this.show.on) return; const d = new Date(), y = d.getFullYear(), seen = +localStorage.getItem('yilbasi') || 0;
+    if (d.getMonth() === 0 && d.getDate() <= 2 && seen < y) { this.ny = setTimeout(() => this.free && this.celebrate(0), 900); return; }
+    if (d.getMonth() === 11 && d.getDate() === 31 && seen <= y) { const left = new Date(y + 1, 0, 1) - d; if (left <= 10500) { if (left > 1000) this.celebrate(Math.round(left / 1000), y + 1); } else this.ny = setTimeout(() => this.midnight(), left - 10000); }
+  }
+  celebrate(count, year) { const d = new Date(); if (!this.free) return; this.real = !!year || d.getMonth() === 0; this.kick(); this.show.play(year || d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), count); }
   kick() { this.touched = performance.now(); if (!this.ready || !this.free) return; this.calm = false; if (!this.raf) { this.last = performance.now() - FPS; this.next(true); } else if (this.raf < 0 && this.dirty) this.next(true); }
   grow() { if (!this.surf) return; if (still.matches) { this.surf.full(); this.drawBar(); return; } this.g0 = this.surf.H.slice(); this.gt = 0; }
   gust(d) { this.air?.gust?.(d); this.kick(); }

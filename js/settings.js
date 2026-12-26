@@ -14,6 +14,9 @@ export const winter = () => S.kis ?? [11, 0, 1].includes(new Date().getMonth());
 export const WINTERS = { // end: manzaranın ekranın dibindeki rengi
   kar: { n: 'Kar Gecesi', d: 'Karı sil', end: '#1b2440' },
   bugu: { n: 'Buğulu Cam', d: 'Buğuya çiz', end: '#171219' },
+  somine: { n: 'Şömine Başı', d: 'Közü canlandır', end: '#170d0d' },
+  istanbul: { n: 'İstanbul’da Kar', d: 'Vapuru izle', end: '#161d3c' },
+  kuzey: { n: 'Kuzey Işıkları', d: 'Işıkla çiz', end: '#0a1c28' },
 };
 const ids = Object.keys(WINTERS), day = () => { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
 export const winterId = () => !winter() ? '' : S.kisTema === 'gun' ? ids[day() % ids.length] : WINTERS[S.kisTema] ? S.kisTema : 'kar';

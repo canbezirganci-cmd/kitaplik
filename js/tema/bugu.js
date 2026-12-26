@@ -89,7 +89,7 @@ class Rain {
 class Mist extends Surface {
   static grip = .3; rest = 9000; refill = .085;
   constructor(w, h, q, box) {
-    super(w, h, q); const n2 = noise2(31), W = this.w; this.D = []; this.r = 9;
+    super(w, h, q); const n2 = noise2(31), W = this.w; this.D = [];
     for (const b of box) for (let j = Math.floor(b.y * q); j < (b.y + b.h) * q && j < this.h; j++) for (let i = Math.floor(b.x * q); i < (b.x + b.w) * q; i++) { const px = i / q, py = j / q, e = inside(b, px, py); if (e <= 0) continue; const k = j * W + i; this.T[k] = step(0, 1.6, e) * clamp(.52 + .1 * n2(px / 34, py / 22) + .36 * Math.exp(-e / 9), 0, 1.05); }
     // Buğunun arkasından sızan bulanık ışıklar: her noktanın rengi baştan hesaplanır
     const R = rng(8), C = [[255, 168, 84], [255, 196, 120], [110, 170, 214], [255, 128, 96], [255, 180, 90], [150, 150, 220]], B = Array.from({ length: Math.round(w / 24) }, (_, i) => [(i + .2 + R() * .6) * 24, 24 + R() * 58, 11 + R() * 17, C[R() * C.length | 0], .3 + R() * .55]), I = this.C = new Uint8ClampedArray(this.H.length * 3);
@@ -106,8 +106,7 @@ class Mist extends Surface {
   }
   erase(x, y, rx, ry) { const { w, h, H, q } = this, X = x * q, Y = y * q, A = rx * q, B = ry * q; let sum = 0; const x0 = Math.max(0, X - A | 0), x1 = Math.min(w, X + A), y0 = Math.max(0, Y - B | 0), y1 = Math.min(h, Y + B); for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const e = Math.hypot((i - X) / A, (j - Y) / B); if (e >= 1) continue; const k = j * w + i, cut = H[k] * (e < .62 ? 1 : 1 - step(.62, 1, e)); H[k] -= cut; sum += cut; } this.mark(x0 - 2, y0 - 2, x1 + 2, y1 + 2); return sum / (q * q); }
   rub(x, y, dx, dy, tap) {
-    const now = performance.now(), sp = tap ? 0 : Math.hypot(dx, dy) / Math.max(8, now - (this.at || 0)) * 16; if (now !== this.at && now - (this.at || 0) > 3) { this.at = now; this.r += ((tap ? 7.5 : 7.5 + clamp((sp - 9) * 1.5, 0, 17)) - this.r) * (tap ? 1 : .35); }
-    const r = this.r, v = this.erase(x, y, r, r * (1 + (r - 7.5) / 34)); if (this.D.length < 26 && v > 3 && Math.random() < (r > 14 ? .16 : .07)) this.D.push({ x: x + (Math.random() - .5) * r, y: y + r * .8, r: 1.3 + Math.random() * 1.3, v: 0, w: .15 + Math.random() * .9 }); return [v, r];
+    const r = this.nib(dx, dy, tap, 7.5, 24.5), v = this.erase(x, y, r, r * (1 + (r - 7.5) / 34)); if (this.D.length < 26 && v > 3 && Math.random() < (r > 14 ? .16 : .07)) this.D.push({ x: x + (Math.random() - .5) * r, y: y + r * .8, r: 1.3 + Math.random() * 1.3, v: 0, w: .15 + Math.random() * .9 }); return [v, r];
   }
   puff(v, x, y, vx, vy, r) { return r > 15 && v > 20 && Math.random() < .5 ? [{ x, y: y + r, vx: vx * .2 + (Math.random() - .5) * 50, vy: 20, g: 620, r: 1 + Math.random() * 1.2, a: .9, l: .6, s: dropS }] : []; }
   cool(dt) { // biriken sular aşağı akar, geçtiği yeri açar
