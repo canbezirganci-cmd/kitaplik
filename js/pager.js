@@ -89,7 +89,6 @@ export class Pager {
       const L = this.L; if (dir > 0) L.push(L.shift()); else L.unshift(L.pop());
       const keep = 1 - dir; this.L[keep].ok = true; this.ready[keep] = null;
       this.rest(); this.prep(dir + 1); this.onSettle(this.cur, true);
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.cur.body.animate?.([{ opacity: .72, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' });
     }).catch(e => console.error(e));
   }
   cancel(dir, t) { const g = this.gen; return this.animate(dir, t, 0, 200).then(() => { if (g === this.gen) this.rest(); }); }
