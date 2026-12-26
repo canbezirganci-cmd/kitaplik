@@ -45,7 +45,6 @@ const P = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6.5 11H5.5v9h13v-9h-1"/>',
   grid: '<rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/>',
   rows: '<path d="M4.5 7h15M4.5 12h15M4.5 17h9"/>',
-  chart: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
   undo: '<path d="M8.5 5 4.5 9l4 4M5 9h9a5 5 0 0 1 0 10h-3"/>',
   image: '<rect x="4" y="5" width="16" height="14" rx="2.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4 3 2.6 3-3.1L20 17"/>',
   star: '<path d="m12 4.2 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.6l-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/>',
