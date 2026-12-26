@@ -12,6 +12,7 @@ import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
+import { statisticsView } from './stats.js';
 
 const HUES = ['#7a3b2e', '#24506b', '#37593f', '#5b3f73', '#7d5a1e', '#2f3f7a', '#6d2f4d'];
 const urls = new Map();
@@ -32,7 +33,7 @@ export class Library {
     this.openBook = open; this.root = $('#lib'); this.tab = 'ana'; this.filter = 'hepsi'; this.q = ''; this.pages = {};
     this.file = h('input', { id: 'dosya', type: 'file', multiple: true, accept: '.epub,.pdf,.zip,application/epub+zip,application/pdf,application/zip', 'aria-label': 'Kitap dosyası seç' }); this.file.hidden = true;
     this.file.addEventListener('change', () => { const f = [...this.file.files]; this.file.value = ''; this.add(f); });
-    this.glow = h('canvas.glow', { width: 12, height: 18 }); this.view = h('main.lview'); const T = [['ana', 'home', 'Ana Sayfa'], ['kitaplik', 'books', 'Kitaplık'], ['notlar', 'note', 'Notlar']];
+    this.glow = h('canvas.glow', { width: 12, height: 18 }); this.view = h('main.lview'); const T = [['ana', 'home', 'Ana Sayfa'], ['kitaplik', 'books', 'Kitaplık'], ['notlar', 'note', 'Notlar'], ['istatistik', 'chart', 'İstatistik']];
     this.tabs = h('nav.tabs.glass'); this.dock = liquidTabs(this.tabs, T, k => this.go(k));
     this.root.replaceChildren(this.glow, this.view, this.dockEl = h('div.dock', this.tabs, h('button.addb.glass', { type: 'button', 'aria-label': 'Kitap ekle', onclick: () => this.file.click() }, icon('plus'))), this.file);
     this.root.addEventListener('dragover', e => e.preventDefault()); this.root.addEventListener('drop', e => { e.preventDefault(); this.add([...e.dataTransfer.files]); });
@@ -62,12 +63,12 @@ export class Library {
     if (n) this.draw(true);
   }
   go(t) {
-    const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
+    const O = ['ana', 'kitaplik', 'notlar', 'istatistik'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
     this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 34}px) scale(.985)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' }); });
   }
   async draw(keep) {
-    const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar'].indexOf(this.tab); this.dock.select(i);
-    this.ambient(); const c = this.tab === 'ana' ? this.home() : this.tab === 'kitaplik' ? this.shelf() : await this.notes(); this.view.replaceChildren(...[c].flat(2).filter(Boolean)); if (keep) this.view.scrollTop = y;
+    const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar', 'istatistik'].indexOf(this.tab); this.dock.select(i);
+    this.ambient(); const c = this.tab === 'ana' ? this.home() : this.tab === 'kitaplik' ? this.shelf() : this.tab === 'notlar' ? await this.notes() : statisticsView(this, cover); this.view.replaceChildren(...[c].flat(2).filter(Boolean)); if (keep) this.view.scrollTop = y;
   }
   recent() { return this.books.filter(b => b.opened && !b.done).sort((a, b) => b.opened - a.opened); }
   async ambient() { // son kitabın kapağından yayılan ışık
