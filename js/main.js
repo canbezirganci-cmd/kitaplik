@@ -12,7 +12,7 @@ sys(); addEventListener('resize', sys);
 const reader = new Reader((b, l) => lib.refresh().catch(e => console.error(e)).then(() => l.land(shelfCover(b.id))));
 reader.makeCover = cover; liquidPress();
 const lib = new Library(async (b, loc) => { if (loc) { b.pos = loc; if (b.type === 'pdf') b.mode = 'text'; } await reader.open(b); });
-lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl));
+lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl)).then(() => setTimeout(() => lib.kis.start(), 1000));
 lib.card = b => reader.finishCard(b);
 window.kitaplik = { lib, reader };
 

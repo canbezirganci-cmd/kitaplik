@@ -3,7 +3,8 @@ import { $, h, icon, ibtn, sheet, menu, ask, toast, busy, pct, dur, today } from
 import { liquidTabs, liquidSeg } from './liquid.js';
 import * as db from './db.js';
 import { S, save, applyLight } from './settings.js';
-import { lightControls, slider } from './panel.js';
+import { lightControls, slider, toggle } from './panel.js';
+import { Winter, winter, garland, greeting } from './kis.js';
 import { EpubDoc } from './epub.js';
 import { importPdf, openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
 import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.js';
@@ -35,6 +36,7 @@ export class Library {
     this.glow = h('canvas.glow', { width: 12, height: 18 }); this.view = h('main.lview'); const T = [['ana', 'home', 'Ana Sayfa'], ['kitaplik', 'books', 'Kitaplık'], ['notlar', 'note', 'Notlar']];
     this.tabs = h('nav.tabs.glass'); this.dock = liquidTabs(this.tabs, T, k => this.go(k));
     this.root.replaceChildren(this.glow, this.view, this.dockEl = h('div.dock', this.tabs, h('button.addb.glass', { type: 'button', 'aria-label': 'Kitap ekle', onclick: () => this.file.click() }, icon('plus'))), this.file);
+    this.kis = new Winter(this);
     this.root.addEventListener('dragover', e => e.preventDefault()); this.root.addEventListener('drop', e => { e.preventDefault(); this.add([...e.dataTransfer.files]); });
   }
   async load() {
@@ -62,7 +64,7 @@ export class Library {
     if (n) this.draw(true);
   }
   go(t) {
-    const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
+    const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); if (d) this.kis.gust(Math.sign(d)); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
     this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 34}px) scale(.985)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' }); });
   }
   async draw(keep) {
@@ -74,12 +76,13 @@ export class Library {
     const b = this.recent()[0] || this.books[0], x = this.glow.getContext('2d'); const key = b ? b.id + (b.cover?.size || 0) : '-'; if (this.lit === key) return; this.lit = key; x.fillStyle = '#3b2413'; x.fillRect(0, 0, 12, 18);
     if (b?.cover) { const u = URL.createObjectURL(b.cover), i = new Image(); i.src = u; try { await i.decode(); x.imageSmoothingQuality = 'high'; if ((await coverStats(b.cover)).sat < .1) { const g = x.createLinearGradient(0, 0, 12, 18), H = HUES[hash(b.title) % HUES.length]; g.addColorStop(0, H); g.addColorStop(1, '#1a120c'); x.fillStyle = g; x.fillRect(0, 0, 12, 18); } else x.drawImage(i, 0, 0, 12, 18); } catch { /* düz renk kalır */ } URL.revokeObjectURL(u); }
   }
-  head(t, ...r) { return h('header.lh', h('h1', t), h('div.hr', r)); }
+  head(t, ...r) { return h('header.lh', winter() && garland(), h('h1', t), h('div.hr', r)); }
 
   // ---- ana sayfa
   home() {
     const now = this.recent(), last = now[0], isApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad/.test(navigator.userAgent);
     const out = [this.head('Ana Sayfa', this.ring(), ibtn('gear', 'Ayarlar', () => this.settings(), 'rnd glass'))];
+    const hi = winter() && greeting(); if (hi) out.push(h('p.selam', hi));
     if (ios && !isApp) out.push(h('div.card.inst', h('b', 'Önce ana ekrana ekle'), h('p', 'Safari’de Paylaş simgesine, sonra “Ana Ekrana Ekle”ye dokun. Kitaplarını oradan açtığın uygulamaya yükle: Safari’de eklediklerin oraya geçmez.')));
     if (!this.books.length) return [...out, this.empty()];
     if (last) out.push(h('button.hero', { type: 'button', 'data-b': last.id, onclick: () => this.openBook(last) }, cover(last), h('div.ht', h('small', last.pct > .001 ? 'Kaldığın yer' : 'Yeni başladın'), h('h2', last.title), last.author && h('p', last.author), h('div.bar', h('i', { style: { width: pct(last.pct).slice(1) + '%' } })), h('p.meta', `${pct(last.pct)}${last.time > 6e4 ? ', ' + dur(last.time / 6e4) + ' okudun' : ''}`), h('span.go', 'Devam et'))));
@@ -200,7 +203,7 @@ export class Library {
   async settings() {
     const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('kitaplik-')).pop()?.slice(9, 15);
     const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
-    sheet([h('h3.mt', 'Ayarlar'), lightControls(), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
+    sheet([h('h3.mt', 'Ayarlar'), lightControls(), toggle('kis', 'Kış teması', 'Kar yağar, alt çubuk karlanır; parmağınla silersin. Okurken görünmez', winter(), v => { S.kis = v; this.kis.apply(); this.draw(true); }), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
       h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
       h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB${ver ? `. Sürüm ${ver}, yenileri kendiliğinden gelir.` : ''}`)]);
   }

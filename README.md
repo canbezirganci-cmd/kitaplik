@@ -20,6 +20,7 @@ node tools/build.mjs
 
 - `js/epub.js` EPUB okuma, `js/pdf.js` PDF çizimi ve metne çevirme
 - `js/liquid.js` sıvı cam sekmeler, sürgüler ve düğmeler, `js/motion.js` açılış ve kapak animasyonları
+- `js/kis.js` kış teması: manzara, yağan kar, parmakla silinen karlı alt çubuk (aralık-şubat kendiliğinden açık, Ayarlar’dan kapanır)
 - `js/select.js` kelime seçimi, `js/covers.js` kapak ve bitirme kartı
 - `js/paper.js` kâğıt dokusu ve eğim ışığı (telefonda üretilir, resim dosyası yok)
 - `js/assistant.js` asistan paneli, `js/ai.js` DeepSeek bağlantısı, `js/bookctx.js` gönderilen kitap parçaları. API anahtarı koda yazılmaz, kullanıcı uygulamada girer ve yalnız cihazda durur
