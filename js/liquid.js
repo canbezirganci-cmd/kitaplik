@@ -127,4 +127,19 @@ export function liquidPress(root = document) {
     addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
   }, { passive: true });
+
+  let glassRaf = 0, glassAt = null;
+  const paintGlass = () => {
+    glassRaf = 0; if (!glassAt) return;
+    const { el, x, y } = glassAt, r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    el.style.setProperty('--gx', `${clamp((x - r.left) / r.width * 100, 0, 100)}%`);
+    el.style.setProperty('--gy', `${clamp((y - r.top) / r.height * 100, 0, 100)}%`);
+  };
+  root.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' || still.matches) return;
+    const el = e.target.closest?.('.glass'); if (!el) return;
+    glassAt = { el, x: e.clientX, y: e.clientY };
+    if (!glassRaf) glassRaf = requestAnimationFrame(paintGlass);
+  }, { passive: true });
 }
