@@ -63,7 +63,7 @@ export class Library {
   }
   go(t) {
     const O = ['ana', 'kitaplik', 'notlar'], d = O.indexOf(t) - O.indexOf(this.tab); this.pages[this.tab] = this.view.scrollTop; this.tab = t;
-    this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 26}px)` }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+    this.draw().then(() => { this.view.scrollTop = d ? this.pages[t] || 0 : 0; if (d && !matchMedia('(prefers-reduced-motion:reduce)').matches) this.view.animate?.([{ opacity: 0, transform: `translateX(${Math.sign(d) * 34}px) scale(.985)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' }); });
   }
   async draw(keep) {
     const y = this.view.scrollTop, i = ['ana', 'kitaplik', 'notlar'].indexOf(this.tab); this.dock.select(i);
