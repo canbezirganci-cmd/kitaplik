@@ -167,7 +167,7 @@ export class Winter {
   }
   stop() { clearTimeout(this.to); if (this.raf > 0) cancelAnimationFrame(this.raf); this.raf = 0; }
   // Kareler arasında ekranı boşuna uyandırma: silerken her kare, yağarken 30 kare (raf -1: sırada bekliyor)
-  next(fast) { this.stop(); if (fast) this.raf = requestAnimationFrame(this.tick); else { this.raf = -1; this.to = setTimeout(() => { this.raf = requestAnimationFrame(this.tick); }, Math.max(0, FPS - 9 - performance.now() + (this.drawn || 0))); } }
+  next(fast) { this.stop(); if (fast) this.raf = requestAnimationFrame(this.tick); else { this.raf = -1; this.to = setTimeout(() => { this.raf = requestAnimationFrame(this.tick); }, Math.max(0, FPS - 4 - performance.now() + this.last)); } }
   start() { if (this.on) this.build(); this.ready = true; this.grow(); this.kick(); } // açılış animasyonu bitince
   kick() { this.touched = performance.now(); if (!this.ready || !this.free) return; this.calm = false; if (!this.raf) { this.last = performance.now() - FPS; this.next(true); } else if (this.raf < 0 && this.dirty) this.next(true); }
   grow() { if (!this.snow) return; if (still.matches) { this.snow.H.set(this.snow.T); this.snow.light(); this.drawBar(); return; } this.g0 = this.snow.H.slice(); this.gt = 0; }
@@ -193,11 +193,11 @@ export class Winter {
     this.snow.flush(); const x = this.bar.getContext('2d'), q = this.q; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, this.bar.width, this.bar.height); const oy = this.up - 22; x.drawImage(this.snow.c, Math.round(this.ox * q), oy * q);
     for (const p of this.P) { x.globalAlpha = Math.min(1, p.l * 2.4) * p.a; const r = p.r * q; x.drawImage(this.sp.soft[0], p.x * q - r, p.y * q - r, 2 * r, 2 * r); } x.globalAlpha = 1; this.dirty = false;
   }
-  tick(now) {
-    this.raf = 0; if (!this.free || !this.snow) return; const el = now - this.last, busy = this.P.length || this.dirty; if (el < FPS - 5 && !busy) return this.next();
+  tick() {
+    const now = performance.now(); /* karenin kendi saati uykudan dönünce bir önceki kareyi gösterebiliyor */ this.raf = 0; if (!this.free || !this.snow) return; const el = now - this.last, busy = this.P.length || this.dirty; if (el < FPS - 5 && !busy) return this.next();
     const s = this.snow;
     if (el >= FPS - 5) { // yağış ve ışıklar 30 kare
-      const dt = Math.min(.05, el / 1000); this.last = now; this.drawn = performance.now(); this.k = (this.k || 0) + 1; if (now - this.touched > IDLE) this.calm = true;
+      const dt = Math.min(.05, el / 1000); this.last = now; this.k = (this.k || 0) + 1; if (now - this.touched > IDLE) this.calm = true;
       this.live = still.matches ? 0 : this.fall(dt, now); if (this.k % 3 === 0 && !still.matches) { this.L ||= this.root.getElementsByClassName('isp'); for (let i = 0; i < this.L.length; i++) this.L[i].style.opacity = (.8 + .13 * Math.sin(now / 900 + i * 2.4) + .07 * Math.sin(now / 310 + i * 1.7)).toFixed(2); }
       if (this.g0) { this.gt = Math.min(1, this.gt + dt / 1.7); const { H, T, G, w } = s, g0 = this.g0, sw = noise1(8); for (let i = 0; i < H.length; i++) if (T[i] > .02 || g0[i] > .02) H[i] = g0[i] + (Math.max(T[i], g0[i]) - g0[i]) * step(0, 1, this.gt * 1.7 - .35 - .3 * sw(i % w / 34 / this.q) - .05 * G[i]); s.light(); this.dirty = true; if (this.gt === 1) { this.g0 = null; this.grown = true; } }
       else if (now - this.wiped > REST && now - (this.re || 0) > 1100 && !this.calm) { this.re = now; const { H, T, G } = s; let any = 0; for (let i = 0; i < H.length; i++) { const d = T[i] - H[i]; if (d > .04) { H[i] += d * .05 * G[i]; any = 1; } } if (any) { s.light(); this.dirty = true; } } // silinen yer yavaşça yine karlanır
