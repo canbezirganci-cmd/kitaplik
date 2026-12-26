@@ -3,8 +3,8 @@ import { $, h, icon, ibtn, sheet, menu, ask, toast, busy, pct, dur, today } from
 import { liquidTabs, liquidSeg } from './liquid.js';
 import * as db from './db.js';
 import { S, save, applyLight } from './settings.js';
-import { lightControls, slider, toggle } from './panel.js';
-import { Winter, winter, garland, greeting } from './kis.js';
+import { lightControls, slider } from './panel.js';
+import { Winter, winter, winterSettings, garland, greeting } from './kis.js';
 import { EpubDoc } from './epub.js';
 import { importPdf, openPdf, PdfPages, PdfTextDoc, extractText, TEXT_VER } from './pdf.js';
 import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.js';
@@ -76,7 +76,7 @@ export class Library {
     const b = this.recent()[0] || this.books[0], x = this.glow.getContext('2d'); const key = b ? b.id + (b.cover?.size || 0) : '-'; if (this.lit === key) return; this.lit = key; x.fillStyle = '#3b2413'; x.fillRect(0, 0, 12, 18);
     if (b?.cover) { const u = URL.createObjectURL(b.cover), i = new Image(); i.src = u; try { await i.decode(); x.imageSmoothingQuality = 'high'; if ((await coverStats(b.cover)).sat < .1) { const g = x.createLinearGradient(0, 0, 12, 18), H = HUES[hash(b.title) % HUES.length]; g.addColorStop(0, H); g.addColorStop(1, '#1a120c'); x.fillStyle = g; x.fillRect(0, 0, 12, 18); } else x.drawImage(i, 0, 0, 12, 18); } catch { /* düz renk kalır */ } URL.revokeObjectURL(u); }
   }
-  head(t, ...r) { return h('header.lh', winter() && garland(), h('h1', t), h('div.hr', r)); }
+  head(t, ...r) { return h('header.lh', garland(), h('h1', t), h('div.hr', r)); }
 
   // ---- ana sayfa
   home() {
@@ -203,7 +203,7 @@ export class Library {
   async settings() {
     const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('kitaplik-')).pop()?.slice(9, 15);
     const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
-    sheet([h('h3.mt', 'Ayarlar'), lightControls(), toggle('kis', 'Kış teması', 'Kar yağar, alt çubuk karlanır; parmağınla silersin. Okurken görünmez', winter(), v => { S.kis = v; this.kis.apply(); this.draw(true); }), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
+    sheet([h('h3.mt', 'Ayarlar'), lightControls(), winterSettings(this), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
       h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
       h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB${ver ? `. Sürüm ${ver}, yenileri kendiliğinden gelir.` : ''}`)]);
   }

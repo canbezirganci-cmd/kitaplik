@@ -2,7 +2,7 @@ import { $, clamp } from './util.js';
 export const DEF = {
   theme: 'krem', font: 'literata', size: 19, weight: 400, lh: 1.55, mx: 26, align: 'justify', hyph: true,
   turn: 'slide', warm: 0.15, dim: 0, auto: false, from: '20:00', to: '07:00', edge: true, awake: true,
-  goal: 20, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent', kis: null,
+  goal: 20, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent', kis: null, kisTema: 'kar',
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ayar') || '{}'); } catch { /* varsayılanlar */ }
@@ -11,7 +11,13 @@ export const save = () => { try { localStorage.setItem('ayar', JSON.stringify(S)
 
 // Kış teması: elle açılıp kapatılmadıysa aralık, ocak ve şubatta kendiliğinden açık
 export const winter = () => S.kis ?? [11, 0, 1].includes(new Date().getMonth());
-const home = () => winter() ? '#1b2440' : '#0b0a09'; // kitaplığın dip rengi (bkz. kis.js, SCENE_END)
+export const WINTERS = { // end: manzaranın ekranın dibindeki rengi
+  kar: { n: 'Kar Gecesi', d: 'Karı sil', end: '#1b2440' },
+  bugu: { n: 'Buğulu Cam', d: 'Buğuya çiz', end: '#171219' },
+};
+const ids = Object.keys(WINTERS), day = () => { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
+export const winterId = () => !winter() ? '' : S.kisTema === 'gun' ? ids[day() % ids.length] : WINTERS[S.kisTema] ? S.kisTema : 'kar';
+const home = () => WINTERS[winterId()]?.end || '#0b0a09'; // kitaplığın dip rengi
 
 export const THEMES = {
   beyaz: { n: 'Beyaz', paper: '#ffffff', ink: '#1b1b1d' },

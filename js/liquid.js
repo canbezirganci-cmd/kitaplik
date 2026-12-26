@@ -103,7 +103,7 @@ export function liquidRange(input, cls = '') {
 }
 
 // ---- cam düğmeler: basınca şişer, parmağa doğru esner, bırakınca sallanarak yerine oturur
-const PRESS = '.orb,.aisend,.aitog,.aichips button,.cite,.pill,.addb,.rnd,.ring,.btn,.backpill,.selbar,.choice button,.fonts button,.papers button,.turns button,.themes button,.pics button';
+const PRESS = '.orb,.aisend,.aitog,.aichips button,.cite,.pill,.addb,.rnd,.ring,.btn,.backpill,.selbar,.choice button,.fonts button,.papers button,.turns button,.themes button,.temalar button,.pics button';
 export function liquidPress(root = document) {
   const still = matchMedia('(prefers-reduced-motion:reduce)'), live = new Set(); let raf = 0, last = 0;
   const tick = now => {
