@@ -59,7 +59,7 @@ export function applyLight(preview) {
   const [r, g, b] = lightRGB(w, S.dim), el = $('#light');
   el.style.display = r + g + b > 762 ? 'none' : '';
   el.style.backgroundColor = `rgb(${r},${g},${b})`;
-  // iOS ana ekran uygulamasında sayfa ekranın altına kadar uzanmıyor; kalan şerit kâğıtla aynı renge boyanır
+  // iOS uygulamayı kısa açarsa (bkz. app.css, html yüksekliği) altta kalan şerit kâğıtla aynı renge boyanır
   const c = [1, 3, 5].map((i, k) => Math.round(parseInt(back.slice(i, i + 2), 16) * [r, g, b][k] / 255));
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = `rgb(${c})`;
 }

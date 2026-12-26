@@ -36,8 +36,8 @@ export class Reader {
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
     this.selbar = h('div.selbar.glass', Object.entries(COLORS).map(([k, c]) => h('button.dot', { type: 'button', 'aria-label': 'Altını çiz: ' + k, style: { '--c': c }, onclick: () => this.addHl(k) })),
       h('i.sep'), ibtn('ai', 'Asistana sor', () => { const s = this.sel; this.unpick(); if (s) openAssistant(this, { sel: { ...s } }); }), ibtn('what', 'Bu neydi?', () => this.lookup()), ibtn('wiki', 'Vikipedi', () => { const t = this.sel?.text; this.unpick(); if (t) openWiki(t); }), ibtn('note', 'Not ekle', () => this.addHl('sari', true)), ibtn('copy', 'Kopyala', () => this.copySel()));
-    this.tiltEl = h('div.tilt', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i.sh')); this.tilt = new Tilt(this.tiltEl);
-    this.root.replaceChildren(this.stage, this.tiltEl, this.backBtn, this.top, this.bot, this.selbar, this.hud);
+    this.tiltEl = h('div.tilt', { 'aria-hidden': 'true' }, h('div', h('i'), h('i'), h('i'), h('i')), h('i.sh')); this.brow = h('div.brow', { 'aria-hidden': 'true' }); this.tilt = new Tilt(this.tiltEl);
+    this.root.replaceChildren(this.stage, this.brow, this.tiltEl, this.backBtn, this.top, this.bot, this.selbar, this.hud);
     this.range.addEventListener('input', () => { const t = this.fromPct(this.range.value / 1000); this.tip.replaceChildren(h('b', this.chapTitle(t) || this.book.title), h('span', this.isPage() ? `Sayfa ${t.pg + 1}` : pct(this.range.value / 1000))); this.tip.classList.add('on'); });
     this.range.addEventListener('change', () => { this.tip.classList.remove('on'); this.goto(this.fromPct(this.range.value / 1000)); });
     this.pick = new Picker(this); this.gestures();
@@ -110,7 +110,7 @@ export class Reader {
       this.src = pg ? new PageSource(this, this.stage) : new TextSource(this, this.stage);
       this.view = new Pager(this.stage, this.src, { mode: S.turn, onSettle: (l, u) => this.leafSettled(l, u), onEdge: d => d > 0 ? this.finish() : toast('Kitabın başındasın') });
     }
-    this.cssN = -1;
+    this.root.classList.toggle('lines', !pg && !sc); this.cssN = -1;
     await this.view.go(pg ? { pg: clamp(this.book.pg || 0, 0, this.pages.n - 1) } : { ...this.pos() });
   }
   pos() { const p = this.book.pos || { c: 0, o: 0 }; return { c: clamp(p.c, 0, this.doc.n - 1), o: p.o || 0 }; }

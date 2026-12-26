@@ -29,6 +29,13 @@ function tint(ctx, w, h, th, darkSrc, bg) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
+// Büyütülmüş siyah-beyaz çizgi: basamakları önce yumuşatır, sonra kenarı yeniden keskinleştirir
+function firm(x, w, h, up) {
+  const D = x.getImageData(0, 0, w, h), q = D.data, r = Math.max(1, Math.round(up * .55)), n = 2 * r + 1, k = Math.min(4, 1.3 + up * .45); let a = new Float32Array(w * h), b = new Float32Array(w * h); for (let i = 0; i < a.length; i++) a[i] = q[i * 4];
+  const pass = (N, M, dn, dm) => { for (let j = 0; j < M; j++) { const o = j * dm; let s = a[o] * r; for (let i = 0; i < r; i++) s += a[o + Math.min(N - 1, i) * dn]; for (let i = 0; i < N; i++) { s += a[o + Math.min(N - 1, i + r) * dn]; b[o + i * dn] = s / n; s -= a[o + Math.max(0, i - r) * dn]; } } [a, b] = [b, a]; };
+  for (let t = 0; t < 2; t++) { pass(w, h, 1, w); pass(h, w, w, 1); }
+  for (let i = 0; i < a.length; i++) q[i * 4] = q[i * 4 + 1] = q[i * 4 + 2] = Math.max(0, Math.min(255, (a[i] - 122) * k + 128)); x.putImageData(D, 0, 0);
+}
 // Düz zeminli çizimi sayfaya karıştırır: zemini kâğıda, siyah-beyaz çizgiyi mürekkebe uydurur.
 // Fotoğraf, renkli şekil ve gölgeli resimler ters çevrilmez. Uygun değilse null döner.
 export function blendFigure(c, th) {
@@ -42,6 +49,7 @@ export function blendFigure(c, th) {
   const f = (op, q) => { x.globalCompositeOperation = op; x.fillStyle = typeof q === 'string' ? q : `rgb(${q.map(v => Math.round(Math.max(0, Math.min(255, v))))})`; x.fillRect(0, 0, w, h); }; x.setTransform(1, 0, 0, 1, 0, 0);
   if (line) { // önce “siyah zeminde beyaz çizgi” yap, çizgiyi tam parlaklığa getir, sonra temaya boya
     if (!dark) f('difference', '#fff'); f('difference', dark ? b : b.map(v => 255 - v)); f('saturation', '#808080'); const v = Math.max(60, Math.min(255, top * far)); f('color-dodge', [255 - v, 255 - v, 255 - v]);
+    if (c.up) firm(x, w, h, c.up);
     if (th.dark) { f('multiply', th.ink); f('lighten', th.paper); } else { f('difference', '#fff'); f('lighten', th.ink); f('multiply', th.paper); }
   } else if (dark) { f('difference', b); f('multiply', '#e4e4e4'); f('screen', th.paper); } else { f('color-dodge', b.map(v => 255 - v)); f('multiply', th.paper); }
   x.globalCompositeOperation = 'source-over';
@@ -96,9 +104,9 @@ export class PdfPages {
     }
     return this.cache.get(key);
   }
-  async region(i, [x, y, w, h], big = 1) { // sayfanın bir parçası, metin sütunu genişliğine yetecek netlikte
+  async region(i, [x, y, w, h], big = 1, px = 0) { // sayfanın bir parçası, metin sütunu genişliğine yetecek netlikte
     const pg = await this.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }), cw = w * v1.width, ch = h * v1.height, q = Math.min(1100 * big / cw, 1500 * big / ch, 6 * Math.max(1, big)), c = canvas(Math.max(1, Math.round(cw * q)), Math.max(1, Math.round(ch * q)));
-    await pg.render({ canvas: c, viewport: pg.getViewport({ scale: q }), transform: [1, 0, 0, 1, -x * v1.width * q, -y * v1.height * q] }).promise; return c;
+    await pg.render({ canvas: c, viewport: pg.getViewport({ scale: q }), transform: [1, 0, 0, 1, -x * v1.width * q, -y * v1.height * q] }).promise; return smooth(c, px);
   }
   async toc() {
     const out = [], pdf = this.pdf;
@@ -126,7 +134,7 @@ export async function importPdf(buf, name) {
 }
 
 // ================= PDF → akan metin =================
-export const TEXT_VER = 2;
+export const TEXT_VER = 3;
 const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const mode = (m) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
 const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
@@ -158,14 +166,14 @@ function findFigures(ops, O, v, items) {
       case O.transform: m = mul(m, a); break;
       case O.paintFormXObjectBegin: st.push(m); if (a?.[0]) m = mul(m, a[0]); break;
       case O.paintFormXObjectEnd: m = st.pop() || m; break;
-      case O.paintImageXObject: case O.paintInlineImageXObject: case O.paintImageMaskXObject: img.push(box(m)); break;
+      case O.paintImageXObject: case O.paintInlineImageXObject: case O.paintImageMaskXObject: { const b = box(m), n = typeof a[0] === 'string' ? a[1] : a[0]?.width; b.d = n / (Math.hypot(m[0], m[1]) || 1); img.push(b); break; }
       case O.paintImageXObjectRepeat: for (let i = 0; i < a[3].length; i += 2) img.push(box(mul(m, [a[1], 0, 0, a[2], a[3][i], a[3][i + 1]]))); break;
       case O.paintInlineImageXObjectGroup: for (const g of a[1] || []) img.push(box(mul(m, g.transform))); break;
       case O.paintImageMaskXObjectGroup: for (const g of a[0] || []) if (g.transform) img.push(box(mul(m, g.transform))); break;
       case O.constructPath: { const q = a[2]; if (q && a[0] !== O.endPath && vec.length < 6000 && isFinite(q[0]) && isFinite(q[3])) { const b = box(m, q[0], q[1], q[2], q[3]); if (area(b) < A * .5) vec.push(b); } break; }
     }
   });
-  if (!img.length && vec.length < 4) return [];
+  if (!img.length && vec.length < 4) return []; const raw = [...img];
   const T = items.map(t => { const [x, y] = v.convertToViewportPoint(t.transform[4], t.transform[5]), s = Math.hypot(t.transform[2], t.transform[3]) || 10; return { x, y, s, w: t.width, t: t.str.trim(), cx: x + t.width / 2, cy: y - s * .35 }; }).filter(t => t.t);
   const inside = (t, b) => t.cx > b[0] - 1 && t.cx < b[2] + 1 && t.cy > b[1] - 1 && t.cy < b[3] + 1, chars = b => T.reduce((n, t) => n + (inside(t, b) ? t.t.length : 0), 0);
   const big = b => b[2] - b[0] >= 40 && b[3] - b[1] >= 30 && area(b) >= A * .008;
@@ -178,7 +186,15 @@ function findFigures(ops, O, v, items) {
     for (const t of T) if (t.t.length < 25 && !CAP.test(t.t) && t.w < (b[2] - b[0]) * .5 && (near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 7) || (t.cy > b[1] - 4 && t.cy < b[3] + 4 && near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 30))) && lone(t)) q = union(q, [t.x, t.y - t.s, t.x + t.w, t.y + t.s * .25]);
     const hit = F.findIndex(f => near(f, q, 0)); if (hit >= 0) F[hit] = union(F[hit], q); else F.push([q[0] - 4, q[1] - 4, q[2] + 4, q[3] + 4]);
   }
-  return cluster(F, 0).map(x => x.b).filter(b => chars(b) <= 320).map(b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  return cluster(F, 0).map(x => x.b).filter(b => chars(b) <= 320).map(b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])]).map(b => { // yalnız resimden oluşan şeklin gerçek piksel genişliği (üstünde yazı ya da çizgi varsa bilinmez)
+    const I = raw.filter(q => near(q, b, 0) && area(q) > area(b) * .05); b.px = I.length && I.every(q => q.d > 0) && !chars(b) && !vec.some(q => near(q, b, -2) && area(q) < area(b) * .8) ? Math.round(Math.max(...I.map(q => q.d)) * (b[2] - b[0])) : 0; return b;
+  }).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+// Az pikselli resmi yumuşakça büyütür. PDF.js büyütürken pikselleri kare kare bırakıyor; önce gerçek boyuna indirilir, sonra adım adım çıkarılır.
+function smooth(c, px) {
+  const W = c.width, H = c.height; if (!px || W / px < 1.5 || px < 24) return c;
+  const step = (s, w, h) => { const o = canvas(w, h), x = o.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, w, h); s.width = 0; return o; };
+  let w = px, h = Math.max(1, Math.round(px * H / W)), o = step(c, w, h); while (w * 2 < W) { w *= 2; h *= 2; o = step(o, w, h); } o = step(o, W, H); o.up = W / px; return o;
 }
 
 async function pageLines(pdf, i, fonts) {
@@ -251,7 +267,7 @@ export async function extractText(pdf, onProgress) {
     if ((!p.figs.length && chars < 25 && !p.lines.some(l => l.size > body * 1.15)) || (pi === 0 && chars < 400)) { if (chars || pi === 0) place({ k: 'fig', pg: pi, runs: [] }); return; }
     const lm = new Map(); for (const l of p.lines) if (Math.abs(l.size - body) < body * .12) add(lm, Math.round(l.x / 3) * 3, 1);
     const left = mode(lm) ?? Math.min(...p.lines.map(l => l.x)), right = Math.max(mode(rightM.get(pi % 2) || new Map()) || 0, 0) || Math.max(...p.lines.map(l => l.r)), width = Math.max(50, right - left);
-    let prev = null, cap = null; const wait = p.figs.map(b => ({ k: 'im', pg: pi, runs: [], b: [b[0] / p.w, b[1] / p.h, (b[2] - b[0]) / p.w, (b[3] - b[1]) / p.h], y0: b[1], y1: b[3], x0: b[0], x1: b[2], ar: (b[3] - b[1]) / (b[2] - b[0]), r: Math.min(1, (b[2] - b[0]) / width) })), figs = [...wait];
+    let prev = null, cap = null; const wait = p.figs.map(b => ({ k: 'im', pg: pi, runs: [], b: [b[0] / p.w, b[1] / p.h, (b[2] - b[0]) / p.w, (b[3] - b[1]) / p.h], y0: b[1], y1: b[3], x0: b[0], x1: b[2], ar: (b[3] - b[1]) / (b[2] - b[0]), px: b.px || 0, r: Math.min(1, (b[2] - b[0]) / width) })), figs = [...wait];
     for (const l of p.lines) {
       for (let f; (f = wait.findIndex(f => l.y - l.size * .5 > f.y0 && l.x < f.x1 && l.r > f.x0)) >= 0;) place(wait.splice(f, 1)[0]);
       // resim altı/üstü yazısı
@@ -301,7 +317,7 @@ export async function extractText(pdf, onProgress) {
     if (!C || (len > 900 && (mark || (head && (top || b.k === 'h2')))) || (len > 45000 && b.k === 'p' && !b.c) || (pics >= 40 && top)) { C = { html: '', len: 0, pg: b.pg, title: '' }; ch.push(C); len = 0; pics = 0; }
     if (outline.length) { if (mark) for (const o of outline) if (o.pg === b.pg) toc.push({ t: o.t, l: o.l, c: ch.length - 1, o: C.len }); if (mark) used.add(b.pg); }
     else if (head && t.length > 1 && t.length < 90 && (b.k === 'h2' || top || /bölüm|chapter|önsöz|giriş|sonsöz/i.test(t))) toc.push({ t, l: b.k === 'h2' ? 0 : 1, c: ch.length - 1, o: C.len });
-    if (b.k === 'im') { C.html += `<figure class="pdfim" data-p="${b.pg}" data-b="${b.b.map(x => +x.toFixed(4))}" data-ar="${b.ar.toFixed(4)}" data-r="${b.r.toFixed(3)}"></figure>`; pics++; continue; }
+    if (b.k === 'im') { C.html += `<figure class="pdfim" data-p="${b.pg}" data-b="${b.b.map(x => +x.toFixed(4))}" data-ar="${b.ar.toFixed(4)}" data-r="${b.r.toFixed(3)}"${b.px ? ` data-px="${b.px}"` : ''}></figure>`; pics++; continue; }
     lastPg = b.pg;
     if (b.k === 'fig') { C.html += `<figure class="pdfpg" data-p="${b.pg}"></figure>`; len += 1; pics++; continue; }
     if (!t) continue;
@@ -343,12 +359,13 @@ export class PdfTextDoc {
     this.pages = pages; this.t = t; this.ch = t.ch; this.n = t.ch.length; this.toc = t.toc; this.lang = t.lang; this.cache = new Map(); this.hyph = false;
     this.cum = []; let s = 0; for (const c of t.ch) { this.cum.push(s); s += c.len; } this.total = s || 1; this.urls = []; this.figs = new Map(); this.line = Promise.resolve();
   }
+  px(key) { if (!this.pxs) { this.pxs = new Map(); for (const c of this.ch) for (const m of c.html.matchAll(/<figure class="pdfim" data-p="(\d+)" data-b="([^"]+)"[^>]*data-px="(\d+)"/g)) this.pxs.set(m[1] + ',' + m[2], +m[3]); } return this.pxs.get(key) || 0; }
   // Resimler sırayla ve yalnız gereken bölüm açılınca çizilir; yerleri baştan ayrılır, sayfa kaymaz
   figure(key, big = 1) {
     const id = big === 1 ? key : key + '@' + big;
     if (!this.figs.has(id)) {
       const [pg, ...b] = key.split(',').map(Number), job = this.line.then(async () => {
-        if (this.dead) return null; const cv = await this.pages.region(pg, b, big), bl = await new Promise(k => cv.toBlob(k, 'image/jpeg', .9)); cv.width = 0;
+        if (this.dead) return null; const cv = await this.pages.region(pg, b, big, this.px(key)), bl = await new Promise(k => cv.toBlob(k, 'image/jpeg', .9)); cv.width = 0;
         const u = URL.createObjectURL(bl); if (this.dead) { URL.revokeObjectURL(u); return null; } this.urls.push(u); return u;
       }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(id); return null; });
       this.line = job; this.figs.set(id, job);
@@ -360,7 +377,7 @@ export class PdfTextDoc {
     if (!th) return this.figure(key).then(u => u && { u }); const id = key + '~' + th.paper + th.ink;
     if (!this.figs.has(id)) {
       const [pg, ...b] = key.split(',').map(Number), job = this.line.then(async () => {
-        if (this.dead) return null; const cv = await this.pages.region(pg, b); let r = null; try { r = blendFigure(cv, th); } catch (e) { console.warn(e); } const bl = await new Promise(k => cv.toBlob(k, r?.line ? 'image/png' : 'image/jpeg', .93)); cv.width = 0;
+        if (this.dead) return null; const cv = await this.pages.region(pg, b, 1, this.px(key)); let r = null; try { r = blendFigure(cv, th); } catch (e) { console.warn(e); } const bl = await new Promise(k => cv.toBlob(k, r?.line ? 'image/png' : 'image/jpeg', .93)); cv.width = 0;
         const u = URL.createObjectURL(bl); if (this.dead) { URL.revokeObjectURL(u); return null; } this.urls.push(u); return { u, bl: !!r };
       }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(id); return null; }); this.line = job; this.figs.set(id, job);
     }
@@ -375,7 +392,7 @@ export class PdfTextDoc {
           const cv = await this.pages.render(+f.dataset.p, { W: 340, H: 560, crop: false }), b = await new Promise(k => cv.toBlob(k, 'image/jpeg', .85)), i = document.createElement('img');
           i.src = URL.createObjectURL(b); this.urls.push(i.src); i.dataset.w = parseFloat(cv.style.width); i.dataset.h = parseFloat(cv.style.height); try { await i.decode(); } catch { /* yine de göster */ } f.append(i);
         }
-        for (const f of r.querySelectorAll('.pdfim')) { const i = document.createElement('img'); i.src = EMPTY; i.alt = ''; i.dataset.f = f.dataset.p + ',' + f.dataset.b; i.dataset.w = 1000; i.dataset.h = Math.round(1000 * f.dataset.ar); i.dataset.r = f.dataset.r; f.append(i); }
+        for (const f of r.querySelectorAll('.pdfim')) { const i = document.createElement('img'); i.src = EMPTY; i.alt = ''; i.dataset.f = f.dataset.p + ',' + f.dataset.b; i.dataset.w = 1000; i.dataset.h = Math.round(1000 * f.dataset.ar); i.dataset.r = f.dataset.r; if (f.dataset.px) i.dataset.px = f.dataset.px; f.append(i); }
         if (this.hyph && this.lang === 'tr') hyphenate(r); else if (this.hyph) r.classList.add('autohyph');
         return r;
       })());

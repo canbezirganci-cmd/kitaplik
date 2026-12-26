@@ -11,7 +11,7 @@ export function geometry(W, H, el) {
 function sizeImages(root, w, hh) {
   for (const i of root.querySelectorAll('img[data-w]')) {
     if (i.dataset.f) { // PDF'ten kesilen resim: sayfadaki payına göre, küçükler biraz büyütülerek
-      const r = +i.dataset.r, tw = w * (r > .5 ? 1 : Math.max(.36, r * 1.7)), k = Math.min(tw / i.dataset.w, hh * .78 / i.dataset.h);
+      const r = +i.dataset.r, t0 = w * (r > .5 ? 1 : Math.max(.36, r * 1.7)), tw = i.dataset.px ? Math.max(Math.min(t0, i.dataset.px * 1.3), Math.min(t0, w * .42)) : t0, k = Math.min(tw / i.dataset.w, hh * .78 / i.dataset.h);
       i.style.width = Math.round(i.dataset.w * k) + 'px'; i.style.height = Math.round(i.dataset.h * k) + 'px'; i.classList.add('big'); continue;
     }
     const W = +i.dataset.w, H = +i.dataset.h, alone = W > 120 || H > 120, k = Math.min(w / W, hh * .94 / H, alone && i.closest('.pdfpg') ? 9 : 1);

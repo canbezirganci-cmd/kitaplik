@@ -45,7 +45,7 @@ export const tile = () => N / Math.min(3, Math.max(1, Math.round(devicePixelRati
 // ---- eğince kayan ışık: telefon düzken hiçbir şey eklenmez; eğdikçe o yönden ışık vuran kabartma belirir,
 // tepelerin bir yanı aydınlanıp öbür yanı gölgelenir. Üstünden yumuşak bir parıltı geçer.
 export class Tilt {
-  constructor(el) { this.el = el; this.L = [...el.children]; this.sheen = this.L.pop(); this.x = this.y = this.tx = this.ty = 0; this.on = false; this.h = e => this.read(e); document.addEventListener('visibilitychange', () => { this.b = null; }); }
+  constructor(el) { this.el = el; this.L = [...el.firstChild.children]; this.sheen = el.lastChild; this.x = this.y = this.tx = this.ty = 0; this.on = false; this.h = e => this.read(e); document.addEventListener('visibilitychange', () => { this.b = null; }); }
   async ask() { // yalnız dokunma anında çağrılabilir
     const D = window.DeviceOrientationEvent; if (!D) return false; if (this.on) return true;
     if (D.requestPermission) { try { if (await D.requestPermission() !== 'granted') return false; } catch { return false; } } addEventListener('deviceorientation', this.h); this.on = true; return true;
