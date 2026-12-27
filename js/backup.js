@@ -15,11 +15,15 @@ export async function makeBackup(onP) {
 }
 export async function restore(buf, onP) {
   const z = new Zip(buf), t = await z.text('kitaplik.json'); if (!t) throw new Error('Bu zip bir Kitaplık yedeği değil');
-  const d = JSON.parse(t), have = new Map((await db.all('books')).map(b => [b.id, b])); let n = 0;
+  return merge(JSON.parse(t), { file: async b => (await z.bytes(`kitaplar/${b.id}.${b.type}`))?.slice().buffer, cover: id => z.bytes('kapaklar/' + id) }, onP);
+}
+// Yedeği telefondakiyle birleştirir (zip ve bulut ortak kullanır). src: file(kitap) → ArrayBuffer, cover(id) → bayt
+export async function merge(d, src, onP) {
+  const have = new Map((await db.all('books')).map(b => [b.id, b])); let n = 0;
   for (const { coverType, ...b } of d.books) {
     onP?.(n++ / d.books.length); const old = have.get(b.id);
-    if (!old) { const f = await z.bytes(`kitaplar/${b.id}.${b.type}`); if (!f) continue; await db.put('files', f.slice().buffer, b.id); }
-    if (!old || (b.opened || 0) > (old.opened || 0)) { const c = await z.bytes('kapaklar/' + b.id); if (c) await db.putCover(b.id, new Blob([c], { type: coverType || 'image/jpeg' })); await db.putBook(b); }
+    if (!old) { const f = await src.file(b); if (!f) continue; await db.put('files', f, b.id); }
+    if (!old || (b.opened || 0) > (old.opened || 0)) { const c = await src.cover(b.id); if (c) await db.putCover(b.id, new Blob([c], { type: coverType || 'image/jpeg' })); await db.putBook(b); }
   }
   for (const x of d.notes || []) await db.put('notes', x);
   const s = await db.get('kv', 'stats') || {}; for (const [k, v] of Object.entries(d.stats || {})) s[k] = Math.max(s[k] || 0, v); await db.put('kv', s, 'stats');

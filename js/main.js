@@ -3,6 +3,7 @@ import { applyLight } from './settings.js';
 import { Library } from './library.js';
 import { Reader } from './reader.js';
 import { cover } from './library.js';
+import { autoSync } from './bulut.js';
 import { launch, shelfCover } from './motion.js';
 import { liquidPress } from './liquid.js';
 
@@ -13,6 +14,7 @@ const reader = new Reader((b, l) => lib.refresh().catch(e => console.error(e)).t
 reader.makeCover = cover; liquidPress();
 const lib = new Library(async (b, loc) => { if (loc) { b.pos = loc; if (b.type === 'pdf') b.mode = 'text'; } await reader.open(b); });
 lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl)).then(() => setTimeout(() => lib.kis.start(), 1000));
+autoSync(lib);
 lib.card = b => reader.finishCard(b);
 window.kitaplik = { lib, reader };
 

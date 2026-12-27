@@ -11,6 +11,7 @@ import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.
 import { pictureGrid } from './gallery.js';
 import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
+import { cloudSettings } from './bulut.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
 
@@ -89,7 +90,7 @@ export class Library {
     const rail = (t, l) => l.length ? h('section', h('h2.st', t), h('div.rail', l.map(b => this.tile(b)))) : null;
     out.push(rail('Diğer okudukların', now.slice(1, 12)), rail('Sırada bekleyenler', this.books.filter(b => !b.opened).sort((a, b) => b.added - a.added).slice(0, 20)), this.week()); return out;
   }
-  empty() { return h('div.none', h('div.stackc', h('i'), h('i'), h('i')), h('h2', 'Kitaplığın boş'), h('p', 'iPhone’undaki EPUB ve PDF dosyalarını ekle. Kitapların telefonundan çıkmaz.'), h('button.btn.pri', { type: 'button', onclick: () => this.file.click() }, 'Kitap ekle'), h('button.btn', { type: 'button', onclick: () => this.sample() }, 'Kısa rehberle dene')); }
+  empty() { return h('div.none', h('div.stackc', h('i'), h('i'), h('i')), h('h2', 'Kitaplığın boş'), h('p', 'iPhone’undaki EPUB ve PDF dosyalarını ekle. Bulut yedeğini açmazsan kitapların telefonundan çıkmaz.'), h('button.btn.pri', { type: 'button', onclick: () => this.file.click() }, 'Kitap ekle'), h('button.btn', { type: 'button', onclick: () => this.sample() }, 'Kısa rehberle dene')); }
   async sample() { try { const r = await fetch('./rehber.epub'); if (!r.ok) throw 0; await this.add([new File([await r.blob()], 'rehber.epub')]); } catch { toast('Rehber indirilemedi, internetini kontrol et'); } }
   mins(d = today()) { return (this.stats[d] || 0) / 60000; }
   ring() { const m = this.mins(), k = Math.min(1, m / S.goal), e = h('button.ring', { type: 'button', 'aria-label': `Bugün ${Math.floor(m)} dakika, hedef ${S.goal}`, onclick: () => this.goal(), style: { '--k': k * 360 + 'deg' } }, h('b', String(Math.floor(m))), h('small', String(S.goal))); return e; }
@@ -203,7 +204,7 @@ export class Library {
   async settings() {
     const ver = (await globalThis.caches?.keys().catch(() => []) || []).filter(k => k.startsWith('kitaplik-')).pop()?.slice(9, 15);
     const used = this.books.reduce((a, b) => a + (b.size || 0), 0) / 1048576;
-    sheet([h('h3.mt', 'Ayarlar'), lightControls(), winterSettings(this), aiSettings(), h('h4', 'Yedek'), h('p.hint', 'Kitapların, notların ve kaldığın yerler sadece bu telefonda. Uygulamayı ana ekrandan silersen hepsi gider; arada bir yedek al.'),
+    sheet([h('h3.mt', 'Ayarlar'), lightControls(), winterSettings(this), aiSettings(), cloudSettings(this), h('h4', 'Dosya olarak yedek'), h('p.hint', 'Her şeyi tek bir zip dosyasına koyar, istediğin yere kaydedersin. Uygulamayı ana ekrandan silersen telefondaki her şey gider.'),
       h('div.acts', h('button.btn', { type: 'button', onclick: () => this.file.click() }, 'Yedekten yükle'), h('button.btn.pri', { type: 'button', onclick: () => this.backup() }, 'Yedek al')),
       h('p.hint', `${this.books.length} kitap, ${used < 10 ? used.toFixed(1).replace('.', ',') : Math.round(used)} MB${ver ? `. Sürüm ${ver}, yenileri kendiliğinden gelir.` : ''}`)]);
   }
