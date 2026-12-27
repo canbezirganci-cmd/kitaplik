@@ -132,7 +132,7 @@ export class Reader {
     for (const [k, v] of Object.entries({ '--paper': t.paper, '--ink': t.ink, '--ff': (FONTS[S.font] || FONTS.literata).f, '--lh': S.lh, '--fw': S.weight, '--al': S.align })) s.setProperty(k, v);
     applyPaper(this, !!t.dark).catch(e => console.warn(e));
     if (this.book) setBack(t.paper);
-    const k = S.blend ? S.theme : ''; if (this.doc?.lazy && this.view && this.inkFor !== k) for (const l of this.leaves()) if (l.flow) this.doc.lazy(l.flow, S.blend ? t : null); this.inkFor = k;
+    if (this.doc) this.doc.th = S.blend ? t : null; const k = S.blend ? S.theme : ''; if (this.doc?.lazy && this.view && this.inkFor !== k) for (const l of this.leaves()) if (l.flow) this.doc.lazy(l.flow, S.blend ? t : null); this.inkFor = k;
   }
   css() { const n = this.doc.css?.size || 0; if (n !== this.cssN) { this.cssN = n; const t = this.doc.styles(); if ($('#pubcss').textContent !== t) $('#pubcss').textContent = t; } }
 
@@ -350,7 +350,7 @@ export class Reader {
     if (this.view.L && (full ? x < .27 || x > .73 : x < .1 || x > .9)) return false; // kenarlar yine sayfa çevirir
     const f = el.dataset.f, cap = el.closest('figure')?.nextElementSibling, c = cap?.matches('.cap') ? cap.textContent : el.closest('figure')?.querySelector('figcaption')?.textContent || '', leaf = this.leaves().find(q => q.flow?.contains(el)), img = leaf ? [...leaf.flow.querySelectorAll('img')].indexOf(el) : -1, src = el.src;
     const id = f || (this.book.type === 'epub' && leaf ? leaf.c + ':' + img : null), known = this.doc.picReady?.find(p => p.id === id);
-    this.showPic(known ? Object.assign(Object.create(known), { src }) : { id, src, c: leaf?.c, o: 0, img, pg: f ? +f.split(',')[0] : undefined, w: f ? +el.dataset.w : el.naturalWidth || r.width, h: f ? +el.dataset.h : el.naturalHeight || r.height, cap: plain(c).trim(), full: async () => src, better: f ? () => this.doc.figure(f, 2) : null }, el); return true;
+    this.showPic(known ? Object.assign(Object.create(known), { src }) : { id, src, c: leaf?.c, o: 0, img, pg: f ? +f.split(',')[0] : undefined, w: f ? +el.dataset.w : el.naturalWidth || r.width, h: f ? +el.dataset.h : el.naturalHeight || r.height, cap: plain(c).trim(), full: async () => src, better: f ? () => this.doc.look(f, 2) : null }, el); return true;
   }
   gallery(box, alive, go, close) {
     const star = this.favs(); let G = null; const src = this.doc.picReady || this.doc.pictures(), st = { has: star.has, set: async p => { await star.set(p); G?.refresh(); } };

@@ -373,15 +373,23 @@ export class PdfTextDoc {
     return this.figs.get(id);
   }
   // Sayfanın içindeki resim: temaya göre zemini karıştırılmış hali
-  inline(key, th) {
-    if (!th) return this.figure(key).then(u => u && { u }); const id = key + '~' + th.paper + th.ink;
+  inline(key, th, big = 1) {
+    if (!th) return this.figure(key, big).then(u => u && { u }); const id = key + '~' + th.paper + th.ink + (big === 1 ? '' : '@' + big);
     if (!this.figs.has(id)) {
       const [pg, ...b] = key.split(',').map(Number), job = this.line.then(async () => {
-        if (this.dead) return null; const cv = await this.pages.region(pg, b, 1, this.px(key)); let r = null; try { r = blendFigure(cv, th); } catch (e) { console.warn(e); } const bl = await new Promise(k => cv.toBlob(k, r?.line ? 'image/png' : 'image/jpeg', .93)); cv.width = 0;
+        if (this.dead) return null; let cv = await this.pages.region(pg, b, Math.max(1, big), this.px(key)), r = null; try { r = blendFigure(cv, th); } catch (e) { console.warn(e); }
+        if (big < 1) { const s = canvas(Math.max(1, Math.round(cv.width * big)), Math.max(1, Math.round(cv.height * big))), x = s.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, s.width, s.height); cv.width = 0; cv = s; } // küçük resim: karar tam boyda verilir, sonra küçülür
+        const bl = await new Promise(k => cv.toBlob(k, r?.line ? 'image/png' : 'image/jpeg', .93)); cv.width = 0;
         const u = URL.createObjectURL(bl); if (this.dead) { URL.revokeObjectURL(u); return null; } this.urls.push(u); return { u, bl: !!r };
       }).catch(e => { console.warn('resim çizilemedi', key, e); this.figs.delete(id); return null; }); this.line = job; this.figs.set(id, job);
     }
     return this.figs.get(id);
+  }
+  // Büyütücü, Resimler sekmesi ve sabit resim: sayfada nasıl görünüyorsa öyle (this.th: okuyucunun teması, karıştırma kapalıysa boş).
+  // Karar sayfadaki boya göre verilir; büyüğü başka karar verirse sayfadaki hali kalır.
+  async look(key, big = 1) {
+    const th = this.th; if (!th) return this.figure(key, big); const a = await this.inline(key, th, Math.min(1, big)); if (big <= 1) return a?.u; if (!a?.bl) return this.figure(key, big);
+    const r = await this.inline(key, th, big); return r?.bl ? r.u : a.u;
   }
   lazy(root, th) { for (const i of root.querySelectorAll('img[data-f]')) { const me = i.want = {}; this.inline(i.dataset.f, th).then(r => { if (r && i.want === me) { i.src = r.u; i.classList.add('ok'); i.classList.toggle('bl', !!r.bl); } }); } }
   chapter(c) {
@@ -407,7 +415,7 @@ export class PdfTextDoc {
       const r = document.createElement('template'); r.innerHTML = this.ch[c].html; let o = 0, img = 0;
       for (const e of r.content.children) {
         if (e.matches('.pdfim,.pdfpg')) {
-          if (e.matches('.pdfim')) { const k = e.dataset.p + ',' + e.dataset.b, n = e.nextElementSibling, p = e.previousElementSibling, cap = n?.matches('.cap') ? n : p?.matches('.cap') ? p : null; yield { id: k, c, o, img, pg: +e.dataset.p, w: 1000, h: 1000 * e.dataset.ar, cap: plain(cap?.textContent || ''), small: () => this.figure(k, .4), full: () => this.figure(k), better: () => this.figure(k, 2) }; }
+          if (e.matches('.pdfim')) { const k = e.dataset.p + ',' + e.dataset.b, n = e.nextElementSibling, p = e.previousElementSibling, cap = n?.matches('.cap') ? n : p?.matches('.cap') ? p : null; yield { id: k, c, o, img, pg: +e.dataset.p, w: 1000, h: 1000 * e.dataset.ar, cap: plain(cap?.textContent || ''), small: () => this.look(k, .4), full: () => this.look(k), better: () => this.look(k, 2) }; }
           img++;
         }
         o += e.textContent.length;
