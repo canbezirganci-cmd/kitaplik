@@ -6,11 +6,12 @@ import { toggle } from './panel.js';
 import { api, linked, URL0 } from './bulut.js';
 
 // ---- durum: p yüzde, at ne zaman, r o andan beri okunan süre (ms), a öğrenme başlangıcı, D/H öğrenilen düşüş ve saat
-const HR = 3.6e6, FIRST = 20, FIRSTH = .75, SURE = 1.5; // ilk tahmin: eskimiş bir pil için saatte %20, üç çeyrek saatlik ağırlıkla; SURE saat okunana dek tek sayı yerine aralık yazılır
+const HR = 3.6e6, FIRST = 20, FIRSTH = .75, SURE = 1.5, AWAY = .5; // ilk tahmin: eskimiş bir pil için saatte %20, üç çeyrek saatlik ağırlıkla; SURE saat okunana dek tek sayı yerine aralık yazılır
 let P; try { P = JSON.parse(localStorage.getItem('okuma-pili')); } catch { /* boş */ } P ||= { D: 0, H: 0 };
 const keep = () => { try { localStorage.setItem('okuma-pili', JSON.stringify(P)); } catch { /* dolu */ } };
 export const rate = () => clamp((FIRST * FIRSTH + P.D) / (FIRSTH + P.H), 2, 60);
-export function level(now = Date.now()) { if (P.p == null || now - P.at > 10 * HR) return null; const read = P.r / HR, idle = Math.max(0, (now - P.at) / HR - read); return clamp(P.p - rate() * read - 1.5 * idle, 0, 100); }
+export function level(now = Date.now()) { if (P.p == null) return null; const read = P.r / HR, idle = Math.max(0, (now - P.at) / HR - read); if (idle > AWAY) return null; // arada telefon başka işte kullanılmış olabilir: bilmediğini söyler, sayı uydurmaz
+   return clamp(P.p - rate() * read - 1.5 * idle, 0, 100); }
 export const minutes = () => { const l = level(); return l == null ? null : l / rate() * 60; };
 export const about = m => { const s = m < 60 ? 5 : m < 240 ? 10 : 30, v = Math.round(m / s) * s; return v < 5 ? '5 dk’dan az' : dur(v); };
 const known = () => P.H >= SURE;
@@ -23,7 +24,7 @@ export function setLevel(p, src, at = Date.now()) {
 // ---- kitaptan çıkınca sor: yalnız cevap bir şey öğretecekse (son bilgiden beri çoğunlukla okunduysa). Üç cevap üst üste
 // tutunca öğrenilmiş sayılır ve sormaz; pil zamanla eskidiği için iki haftada bir yoklar.
 const DAY = 864e5, learned = () => (P.H >= 3 && P.err?.length >= 3 && P.err.reduce((a, b) => a + b, 0) / 3 <= 3) || P.H >= 10;
-function worth() { const now = Date.now(), l = level(), since = now - (P.asked || 0); if (!S.pilSor || since < (learned() ? 14 * DAY : 9e5)) return false; if (l == null) return since > DAY; const a = P.a, read = a ? a.r / HR : 0; return read >= .25 && read / ((now - a.at) / HR) > .6; }
+function worth() { const now = Date.now(), l = level(), since = now - (P.asked || 0); if (!S.pilSor || since < (learned() ? 14 * DAY : 9e5)) return false; const a = P.a, read = a ? a.r / HR : 0; if (l == null) return since > DAY && (read >= .25 || !a); return read >= .25 && read / ((now - a.at) / HR) > .6; }
 export function askAfterReading() {
   setTimeout(() => {
     if (document.hidden || topSheet() || $('#layers').childElementCount || $('#reader').classList.contains('on') || !worth()) return; P.asked = Date.now(); keep();
@@ -76,7 +77,7 @@ export async function openBattery() {
     const m = p == null ? null : p / rate() * 60; big.textContent = m == null ? 'Pilin kaçta?' : span(m, ''); sub.textContent = m == null ? 'Sıvıyı parmağınla, ekranın üstünde yazan yüzdeye getir.' : m < 5 ? 'Şarja takma vakti.' : 'daha okuyabilirsin';
     book.hidden = m == null || !left; if (left && m != null) book.replaceChildren(h('strong', b.title), left <= m * .9 ? ` bu pille biter, yaklaşık ${about(left)} kaldı.` : left <= m * 1.15 ? ` ucu ucuna: yaklaşık ${about(left)} kaldı.` : ` için yaklaşık ${about(left)} gerek, pilin ona yetmez.`);
   };
-  const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. `) + (known() ? `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.` : P.H ? `Telefonunu öğreniyor: şimdilik saatte %${Math.round(rate())} civarı.` : 'Bu daha bir tahmin: telefonunu okudukça öğrenecek.') + (P.p != null && P.p <= 12 ? ' Eskimiş pil bu düzeyde birden bitebilir.' : ''); };
+  const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. ${level() == null ? 'Arada telefonu başka işlerde kullanmış olabilirsin, şimdiki yüzdeyi ver. ' : ''}`) + (known() ? `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.` : P.H ? `Telefonunu öğreniyor: şimdilik saatte %${Math.round(rate())} civarı.` : 'Bu daha bir tahmin: telefonunu okudukça öğrenecek.') + (P.p != null && P.p <= 12 ? ' Eskimiş pil bu düzeyde birden bitebilir.' : ''); };
   const v = vessel(l, say, p => { setLevel(p, 'e'); note(); }), way = h('div.acts'), s = sheet([h('h3.mt', 'Okuma pili'), h('div.pilrow', v, h('div', big, sub, book)), info, toggle('pil-uyar', 'Azalınca haber ver', 'Yaklaşık 20 dakika kalınca, okurken bir kez', S.pilUyar, x => { S.pilUyar = x; }), toggle('pil-sor', 'Kitaptan çıkınca sor', learned() ? 'Telefonunu öğrendi, iki haftada bir yoklar' : 'Telefonunu öğrenene kadar', S.pilSor, x => { S.pilSor = x; }), way]); say(l); note(); v.start();
   const c = await linked(); way.replaceChildren(h('button.btn' + (c?.pil ? '' : '.pri'), { type: 'button', onclick: () => { s.close(); guide(); } }, c?.pil ? 'Kestirme kurulumu' : 'Yüzde kendiliğinden gelsin'));
 }
