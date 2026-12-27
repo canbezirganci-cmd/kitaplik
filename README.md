@@ -20,6 +20,7 @@ node tools/build.mjs
 
 - `js/epub.js` EPUB okuma, `js/pdf.js` PDF çizimi ve metne çevirme
 - `js/liquid.js` sıvı cam sekmeler, sürgüler ve düğmeler, `js/motion.js` açılış ve kapak animasyonları
+- `js/pil.js` Kestirmeler’den gelen pil bilgisi (deneme)
 - `js/bulut.js` bulut yedeği, `bulut/worker.js` onun Cloudflare tarafı (Worker `kitaplik-yedek`, özel R2 deposu `kitaplik-yedek`; bağlar dosyanın başında yazar). Şifre ve kurulum kodu depoya yazılmaz
 - `js/kis.js` kış temalarının motoru (aralık-şubat kendiliğinden açık, Ayarlar’dan seçilir ya da kapanır), `js/tema/` temalar: `kar`, `bugu`, `somine`, `istanbul`, `kuzey`; `ortak.js` alt çubuğun silinen yüzeyi, `havai.js` yılbaşı gösterisi. Yeni tema: `js/tema`ya dosya, `settings.js` içindeki `WINTERS` listesine satır, `app.css`e `.t-…` renkleri
 - `js/select.js` kelime seçimi, `js/covers.js` kapak ve bitirme kartı
