@@ -18,7 +18,7 @@ import { pictureGrid } from './gallery.js';
 import { finishCard } from './covers.js';
 import { shareFile } from './backup.js';
 import { applyPaper, Tilt } from './paper.js';
-import { addRead, minutes, about } from './pil.js';
+import { addRead, minutes, span } from './pil.js';
 import { termRegex, passage, defScore } from './terms.js';
 import { makeRange, offsetOf, indexText, lineRects, plain, tidy, lower } from './text.js';
 
@@ -213,7 +213,7 @@ export class Reader {
       case 2: t = `Kitabın bitmesine ${m(d.total - d.cum[c] - o)}`; break;
       case 3: t = pages ? `Sayfa ${Math.min(pages, Math.floor((d.cum[c] + o) / 1300) + 1)} / ${pages}` : `PDF sayfası ${Math.min(this.pages.n, Math.round(d.ch[c].pg + k * ((d.ch[c + 1]?.pg ?? this.pages.n) - d.ch[c].pg)) + 1)} / ${this.pages.n}`; break;
       case 4: t = this.chapTitle({ c, o: o + 1 }) || this.book.title; break;
-      case 6: { const x = minutes(); t = x == null ? '' : `Pil yaklaşık ${about(x)} yeter`; break; }
+      case 6: { const x = minutes(); t = x == null ? '' : `Pil ${span(x)} yeter`; break; }
     }
     ft.firstChild.textContent = t; ft.lastChild.textContent = S.foot % 7 === 5 ? '' : pct(this.pctOf(c, o));
   }

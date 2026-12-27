@@ -6,31 +6,33 @@ import { toggle } from './panel.js';
 import { api, linked, URL0 } from './bulut.js';
 
 // ---- durum: p yüzde, at ne zaman, r o andan beri okunan süre (ms), a öğrenme başlangıcı, D/H öğrenilen düşüş ve saat
-const HR = 3.6e6, FIRST = 12, FIRSTH = .75; // ilk tahmin: saatte %12, üç çeyrek saatlik ağırlıkla
+const HR = 3.6e6, FIRST = 20, FIRSTH = .75, SURE = 1.5; // ilk tahmin: eskimiş bir pil için saatte %20, üç çeyrek saatlik ağırlıkla; SURE saat okunana dek tek sayı yerine aralık yazılır
 let P; try { P = JSON.parse(localStorage.getItem('okuma-pili')); } catch { /* boş */ } P ||= { D: 0, H: 0 };
 const keep = () => { try { localStorage.setItem('okuma-pili', JSON.stringify(P)); } catch { /* dolu */ } };
 export const rate = () => clamp((FIRST * FIRSTH + P.D) / (FIRSTH + P.H), 2, 60);
 export function level(now = Date.now()) { if (P.p == null || now - P.at > 10 * HR) return null; const read = P.r / HR, idle = Math.max(0, (now - P.at) / HR - read); return clamp(P.p - rate() * read - 1.5 * idle, 0, 100); }
 export const minutes = () => { const l = level(); return l == null ? null : l / rate() * 60; };
 export const about = m => { const s = m < 60 ? 5 : m < 240 ? 10 : 30, v = Math.round(m / s) * s; return v < 5 ? '5 dk’dan az' : dur(v); };
+const known = () => P.H >= SURE;
+export const span = (m, y = 'yaklaşık ') => { if (known()) return y + about(m); const a = about(m * .72), b = about(m * 1.12); return a === b || m < 8 ? y + b : /dk$/.test(a) && /^\d+ dk$/.test(b) ? `${a.replace(' dk', '')}–${b}` : `${a} – ${b}`; };
 export function setLevel(p, src, at = Date.now()) {
   const n = { p, at, r: 0 }, a = P.a; P.warned = false;
   if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= .25) { if (read / wall > .6) { P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
   Object.assign(P, { p, at, r: 0, src }); P.a = { ...P.a }; keep(); paintButton();
 }
 export function addRead(ms) { // okuyucu her sayfada bildirir
-  if (P.p == null) return; P.r += ms; if (P.a) P.a.r += ms; keep(); const m = minutes(); if (m != null && m < 20 && !P.warned && S.pilUyar) { P.warned = true; keep(); toast(`Pilin yaklaşık ${about(m)} daha yeter`, { label: 'Tamam', run() {} }); }
+  if (P.p == null) return; P.r += ms; if (P.a) P.a.r += ms; keep(); const m = minutes(); if (m != null && m < 20 && !P.warned && S.pilUyar) { P.warned = true; keep(); toast(`Pilin ${span(m)} daha yeter`, { label: 'Tamam', run() {} }); }
 }
 
 // ---- Kestirmeler'den gelen bilgi
-async function fetchLevel() { const l = await linked(); if (!l?.pil) return false; const d = await (await api('/pil')).json(); if (d.p == null || d.at === P.sat) return d.yas < 90000; P.sat = d.at; const fresh = d.yas < 90000; if (Date.now() - d.yas > (P.at || 0)) { setLevel(d.p, 'k', Date.now() - d.yas); if (fresh) toast(`Pil %${d.p}, yaklaşık ${about(minutes())} okursun`); } keep(); return fresh; }
+async function fetchLevel() { const l = await linked(); if (!l?.pil) return false; const d = await (await api('/pil')).json(); if (d.p == null || d.at === P.sat) return d.yas < 90000; P.sat = d.at; const fresh = d.yas < 90000; if (Date.now() - d.yas > (P.at || 0)) { setLevel(d.p, 'k', Date.now() - d.yas); if (fresh) toast(`Pil %${d.p}, ${span(minutes())} okursun`); } keep(); return fresh; }
 export function watchBattery() { let n = 0; const go = async k => { const me = k || ++n; for (const w of [300, 1700, 4000]) { await new Promise(r => setTimeout(r, w)); if (document.hidden || me !== n || navigator.onLine === false) return; try { if (await fetchLevel()) return; } catch { return; } } }; document.addEventListener('visibilitychange', () => document.hidden || go()); go(); setInterval(() => document.hidden || paintButton(), 6e4); }
 
 // ---- ana sayfadaki küçük pil
 const tone = l => l == null ? '' : l < 15 ? '.az' : l < 35 ? '.orta' : '';
 export function batteryButton() {
   const l = level(), m = minutes(), v = l == null ? null : Math.round(l);
-  return h('button.pil' + tone(l), { type: 'button', 'aria-label': v == null ? 'Okuma pili, yüzdeyi gir' : `Okuma pili, tahminen yüzde ${v}, yaklaşık ${about(m)} okuyabilirsin`, onclick: () => openBattery(), style: { '--p': (v ?? 0) / 100 } }, h('i'), v == null ? h('b', '%') : [h('b', String(v)), h('small', m < 95 ? Math.max(5, Math.round(m / 5) * 5) + ' dk' : Math.round(m / 60) + ' sa')]);
+  return h('button.pil' + tone(l), { type: 'button', 'aria-label': v == null ? 'Okuma pili, yüzdeyi gir' : `Okuma pili, tahminen yüzde ${v}, ${span(m)} okuyabilirsin`, onclick: () => openBattery(), style: { '--p': (v ?? 0) / 100 } }, h('i'), v == null ? h('b', '%') : [h('b', String(v)), h('small', (known() ? '' : '~') + (m < 95 ? Math.max(5, Math.round(m / 5) * 5) + ' dk' : Math.round(m / 60) + ' sa'))]);
 }
 const paintButton = () => { const b = $('#lib .pil'); if (b) b.replaceWith(batteryButton()); };
 
@@ -57,10 +59,10 @@ const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 
 export async function openBattery() {
   const lib = window.kitaplik?.lib, big = h('b.sure'), sub = h('span.okur'), book = h('p.kitaba'), info = h('p.hint'), l = level(), b = lib?.recent()[0], left = b && b.pct > .03 && b.pct < .995 && b.time > 6e5 ? b.time / 6e4 * (1 - b.pct) / b.pct : null;
   const say = p => {
-    const m = p == null ? null : p / rate() * 60; big.textContent = m == null ? 'Pilin kaçta?' : about(m); sub.textContent = m == null ? 'Sıvıyı parmağınla, ekranın üstünde yazan yüzdeye getir.' : m < 5 ? 'Şarja takma vakti.' : 'daha okuyabilirsin';
+    const m = p == null ? null : p / rate() * 60; big.textContent = m == null ? 'Pilin kaçta?' : span(m, ''); sub.textContent = m == null ? 'Sıvıyı parmağınla, ekranın üstünde yazan yüzdeye getir.' : m < 5 ? 'Şarja takma vakti.' : 'daha okuyabilirsin';
     book.hidden = m == null || !left; if (left && m != null) book.replaceChildren(h('strong', b.title), left <= m * .9 ? ` bu pille biter, yaklaşık ${about(left)} kaldı.` : left <= m * 1.15 ? ` ucu ucuna: yaklaşık ${about(left)} kaldı.` : ` için yaklaşık ${about(left)} gerek, pilin ona yetmez.`);
   };
-  const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. `) + (P.H < .5 ? 'İlk tahmin kaba. Okudukça ve yüzde geldikçe senin telefonunu öğrenecek.' : `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.`); };
+  const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. `) + (known() ? `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.` : P.H ? `Telefonunu öğreniyor: şimdilik saatte %${Math.round(rate())} civarı.` : 'Bu daha bir tahmin: telefonunu okudukça öğrenecek.') + (P.p != null && P.p <= 12 ? ' Eskimiş pil bu düzeyde birden bitebilir.' : ''); };
   const v = vessel(l, say, p => { setLevel(p, 'e'); note(); }), way = h('div.acts'), s = sheet([h('h3.mt', 'Okuma pili'), h('div.pilrow', v, h('div', big, sub, book)), info, toggle('pil-uyar', 'Azalınca haber ver', 'Yaklaşık 20 dakika kalınca, okurken bir kez', S.pilUyar, x => { S.pilUyar = x; }), way]); say(l); note(); v.start();
   const c = await linked(); way.replaceChildren(h('button.btn' + (c?.pil ? '' : '.pri'), { type: 'button', onclick: () => { s.close(); guide(); } }, c?.pil ? 'Kestirme kurulumu' : 'Yüzde kendiliğinden gelsin'));
 }
