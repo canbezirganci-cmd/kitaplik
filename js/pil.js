@@ -1,7 +1,7 @@
 // Okuma pili: "bu pille daha ne kadar okuyabilirim?" iPhone pili web uygulamalarına göstermez; yüzde ya Kestirmeler'den
 // gelir (bulut/worker.js, /pil) ya da sıvıyı sürükleyerek elle verilir. Telefonun okurken ne hızla tükettiği iki bilgi arasından öğrenilir.
-import { $, h, sheet, toast, dur, clamp } from './util.js';
-import { S } from './settings.js';
+import { $, h, sheet, topSheet, toast, dur, clamp } from './util.js';
+import { S, save } from './settings.js';
 import { toggle } from './panel.js';
 import { api, linked, URL0 } from './bulut.js';
 
@@ -16,9 +16,23 @@ export const about = m => { const s = m < 60 ? 5 : m < 240 ? 10 : 30, v = Math.r
 const known = () => P.H >= SURE;
 export const span = (m, y = 'yaklaşık ') => { if (known()) return y + about(m); const a = about(m * .72), b = about(m * 1.12); return a === b || m < 8 ? y + b : /dk$/.test(a) && /^\d+ dk$/.test(b) ? `${a.replace(' dk', '')}–${b}` : `${a} – ${b}`; };
 export function setLevel(p, src, at = Date.now()) {
-  const n = { p, at, r: 0 }, a = P.a; P.warned = false;
-  if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= .25) { if (read / wall > .6) { P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
+  const n = { p, at, r: 0 }, a = P.a, guess = level(at); P.warned = false;
+  if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= .25) { if (read / wall > .6 && drop / read < 60) { if (guess != null) P.err = [...(P.err || []), Math.abs(guess - p)].slice(-3); P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
   Object.assign(P, { p, at, r: 0, src }); P.a = { ...P.a }; keep(); paintButton();
+}
+// ---- kitaptan çıkınca sor: yalnız cevap bir şey öğretecekse (son bilgiden beri çoğunlukla okunduysa). Üç cevap üst üste
+// tutunca öğrenilmiş sayılır ve sormaz; pil zamanla eskidiği için iki haftada bir yoklar.
+const DAY = 864e5, learned = () => (P.H >= 3 && P.err?.length >= 3 && P.err.reduce((a, b) => a + b, 0) / 3 <= 3) || P.H >= 10;
+function worth() { const now = Date.now(), l = level(), since = now - (P.asked || 0); if (!S.pilSor || since < (learned() ? 14 * DAY : 9e5)) return false; if (l == null) return since > DAY; const a = P.a, read = a ? a.r / HR : 0; return read >= .25 && read / ((now - a.at) / HR) > .6; }
+export function askAfterReading() {
+  setTimeout(() => {
+    if (document.hidden || topSheet() || $('#layers').childElementCount || $('#reader').classList.contains('on') || !worth()) return; P.asked = Date.now(); keep();
+    const l = level(), g = l == null ? null : Math.round(l), num = h('output'), ok = h('button.btn.pri', { type: 'button' }); let v = g ?? P.p ?? 50, t;
+    const show = () => { num.textContent = '%' + v; num.style.setProperty('--p', v / 100); ok.textContent = v === g ? 'Doğru' : 'Kaydet'; }, step = d => { v = clamp(v + d, 0, 100); show(); };
+    const hold = d => { const stop = () => { clearTimeout(t); clearInterval(t); }; return h('button.ib.rnd', { type: 'button', 'aria-label': d < 0 ? 'Azalt' : 'Artır', onpointerdown: () => { stop(); t = setTimeout(() => { t = setInterval(() => step(d), 70); }, 380); }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onclick: () => step(d) }, h('span', d < 0 ? '−' : '+')); };
+    const s = sheet([h('h3.mt', 'Pilin şu an kaçta?'), h('p.mp', g == null ? 'Ekranın üstünde yazıyor.' : `Ekranın üstünde yazıyor. Benim tahminim %${g}.`), h('div.pilsor', hold(-1), num, hold(1)), h('div.acts', h('button.btn', { type: 'button', onclick: () => s.close() }, 'Şimdi değil'), ok), h('button.lnk', { type: 'button', onclick: () => { S.pilSor = false; save(); s.close(); toast('Bir daha sormam. Küçük pile dokunup yeniden açabilirsin'); } }, 'Bir daha sorma')], { onclose: () => clearInterval(t) });
+    ok.addEventListener('click', () => { const h0 = P.H; setLevel(v, 'e'); s.close(); const d = g == null ? 0 : Math.abs(v - g); toast(P.H === h0 ? `Tamam, ${span(minutes())} okursun` : learned() ? 'Telefonunu öğrendim, artık sormayacağım' : `${d > 1 ? d + ' puan yanılmışım, düzelttim' : 'Tuttu'}: saatte yaklaşık %${Math.round(rate())}`); }); show();
+  }, 900);
 }
 export function addRead(ms) { // okuyucu her sayfada bildirir
   if (P.p == null) return; P.r += ms; if (P.a) P.a.r += ms; keep(); const m = minutes(); if (m != null && m < 20 && !P.warned && S.pilUyar) { P.warned = true; keep(); toast(`Pilin ${span(m)} daha yeter`, { label: 'Tamam', run() {} }); }
@@ -32,7 +46,7 @@ export function watchBattery() { let n = 0; const go = async k => { const me = k
 const tone = l => l == null ? '' : l < 15 ? '.az' : l < 35 ? '.orta' : '';
 export function batteryButton() {
   const l = level(), m = minutes(), v = l == null ? null : Math.round(l);
-  return h('button.pil' + tone(l), { type: 'button', 'aria-label': v == null ? 'Okuma pili, yüzdeyi gir' : `Okuma pili, tahminen yüzde ${v}, ${span(m)} okuyabilirsin`, onclick: () => openBattery(), style: { '--p': (v ?? 0) / 100 } }, h('i'), v == null ? h('b', '%') : [h('b', String(v)), h('small', (known() ? '' : '~') + (m < 95 ? Math.max(5, Math.round(m / 5) * 5) + ' dk' : Math.round(m / 60) + ' sa'))]);
+  return h('button.pil' + tone(l), { type: 'button', 'aria-label': v == null ? 'Okuma pili, yüzdeyi gir' : `Okuma pili, tahminen yüzde ${v}, ${span(m)} okuyabilirsin`, onclick: () => openBattery(), style: { '--p': (v ?? 0) / 100 } }, h('i'), v == null ? h('b', '%') : [h('b', (Date.now() - P.at > 18e4 ? '~' : '') + v), h('small', (known() ? '' : '~') + (m < 95 ? Math.max(5, Math.round(m / 5) * 5) + ' dk' : Math.round(m / 60) + ' sa'))]);
 }
 const paintButton = () => { const b = $('#lib .pil'); if (b) b.replaceWith(batteryButton()); };
 
@@ -63,7 +77,7 @@ export async function openBattery() {
     book.hidden = m == null || !left; if (left && m != null) book.replaceChildren(h('strong', b.title), left <= m * .9 ? ` bu pille biter, yaklaşık ${about(left)} kaldı.` : left <= m * 1.15 ? ` ucu ucuna: yaklaşık ${about(left)} kaldı.` : ` için yaklaşık ${about(left)} gerek, pilin ona yetmez.`);
   };
   const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. `) + (known() ? `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.` : P.H ? `Telefonunu öğreniyor: şimdilik saatte %${Math.round(rate())} civarı.` : 'Bu daha bir tahmin: telefonunu okudukça öğrenecek.') + (P.p != null && P.p <= 12 ? ' Eskimiş pil bu düzeyde birden bitebilir.' : ''); };
-  const v = vessel(l, say, p => { setLevel(p, 'e'); note(); }), way = h('div.acts'), s = sheet([h('h3.mt', 'Okuma pili'), h('div.pilrow', v, h('div', big, sub, book)), info, toggle('pil-uyar', 'Azalınca haber ver', 'Yaklaşık 20 dakika kalınca, okurken bir kez', S.pilUyar, x => { S.pilUyar = x; }), way]); say(l); note(); v.start();
+  const v = vessel(l, say, p => { setLevel(p, 'e'); note(); }), way = h('div.acts'), s = sheet([h('h3.mt', 'Okuma pili'), h('div.pilrow', v, h('div', big, sub, book)), info, toggle('pil-uyar', 'Azalınca haber ver', 'Yaklaşık 20 dakika kalınca, okurken bir kez', S.pilUyar, x => { S.pilUyar = x; }), toggle('pil-sor', 'Kitaptan çıkınca sor', learned() ? 'Telefonunu öğrendi, iki haftada bir yoklar' : 'Telefonunu öğrenene kadar', S.pilSor, x => { S.pilSor = x; }), way]); say(l); note(); v.start();
   const c = await linked(); way.replaceChildren(h('button.btn' + (c?.pil ? '' : '.pri'), { type: 'button', onclick: () => { s.close(); guide(); } }, c?.pil ? 'Kestirme kurulumu' : 'Yüzde kendiliğinden gelsin'));
 }
 const copy = (t, b) => navigator.clipboard.writeText(t).then(() => { b.textContent = 'Kopyalandı'; setTimeout(() => { b.textContent = 'Kopyala'; }, 1800); }, () => toast('Kopyalanamadı'));
