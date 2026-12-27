@@ -86,7 +86,7 @@ export class Reader {
     const b = this.book, N = this.notes.filter(n => n.pg == null && n.c != null && (n.tv || 1) !== TEXT_VER), P = b.pos && (b.tv || 1) !== TEXT_VER ? [{ ...b.pos, pct: b.pct }] : [];
     const r = remap(old, t, [...P, ...N.map(n => n.type === 'hl' ? { c: n.c, o: n.s, e: n.e, text: n.text, pct: n.pct } : { c: n.c, o: n.o, text: n.text, pct: n.pct })]);
     if (P.length) b.pos = r.shift();
-    for (const n of N) { const x = r.shift(); n.tv = TEXT_VER; if (x) { n.c = x.c; if (n.type === 'hl') { n.s = x.o; n.e = x.e; } else n.o = x.o; } await db.put('notes', n); }
+    for (const n of N) { const x = r.shift(); n.tv = TEXT_VER; if (x) { n.c = x.c; if (n.type === 'hl') { n.s = x.o; n.e = x.e; } else n.o = x.o; } await db.putNote(n); }
     b.tv = TEXT_VER; await db.putBook(b);
   }
   async setMode(m) {
@@ -340,7 +340,7 @@ export class Reader {
   }
   favs() { // yıldızlı resimler, notlarla birlikte saklanır
     const f = p => this.notes.find(n => n.type === 'pic' && n.pic === p.id);
-    return { has: p => !!f(p), set: async p => { const n = f(p); if (n) { this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); } else { const m = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'pic', pic: p.id, pg: p.pg, c: p.c, o: p.o, cap: p.cap, at: Date.now(), pct: this.pctOf(p.c, p.o) }; this.notes.push(m); await db.put('notes', m); } } };
+    return { has: p => !!f(p), set: async p => { const n = f(p); if (n) { this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); } else { const m = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'pic', pic: p.id, pg: p.pg, c: p.c, o: p.o, cap: p.cap, at: Date.now(), pct: this.pctOf(p.c, p.o) }; this.notes.push(m); await db.putNote(m); } } };
   }
   showPic(p, from, o = {}) {
     const go = o.go || (q => this.goto({ c: q.c, o: q.o, img: q.img }));
@@ -361,7 +361,7 @@ export class Reader {
   async askPic(p) { const src = p.src || await p.full(); if (src && this.book) openAssistant(this, { pic: { cap: p.cap, thumb: await shrink(src, 260).catch(() => src), src: async () => src, loc: p.c != null ? { c: p.c, o: p.o || 0 } : null } }); }
   async noteFrom(f, text) { // asistanın cevabını seçilen yere not olarak ekle
     if (!this.book || this.isPage()) return; let n = this.notes.find(n => n.type === 'hl' && n.c === f.c && n.s === f.s && n.e === f.e);
-    if (!n) { n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'hl', color: 'mavi', note: '', at: Date.now(), pct: this.pctOf(f.c, f.s), title: this.chapTitle({ c: f.c, o: f.s }) || '', c: f.c, s: f.s, e: f.e, text: f.text }; this.notes.push(n); } n.note = (n.note ? n.note + '\n\n' : '') + text; await db.put('notes', n); this.marks();
+    if (!n) { n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'hl', color: 'mavi', note: '', at: Date.now(), pct: this.pctOf(f.c, f.s), title: this.chapTitle({ c: f.c, o: f.s }) || '', c: f.c, s: f.s, e: f.e, text: f.text }; this.notes.push(n); } n.note = (n.note ? n.note + '\n\n' : '') + text; await db.putNote(n); this.marks();
   }
   // ---- sabit resim: üstte şema, altta onu anlatan yazı
   pinPic(p) {
@@ -402,7 +402,7 @@ export class Reader {
   bookmark() { const a = this.at; return a && this.notes.find(n => n.type === 'bm' && (a.pg != null ? n.pg === a.pg : n.c === a.c && n.o >= (a.s ?? a.o) && n.o < Math.max(a.e, (a.s ?? a.o) + 1))); }
   async toggleBookmark() {
     const b = this.bookmark(); if (b) { this.notes = this.notes.filter(n => n !== b); await db.del('notes', b.id); }
-    else { const a = this.at, n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'bm', at: Date.now(), pct: this.book.pct, title: this.chapTitle(a) || '', ...(a.pg != null ? { pg: a.pg } : { c: a.c, o: a.o, text: this.textAt(a.c, a.o, 90) }) }; this.notes.push(n); await db.put('notes', n); }
+    else { const a = this.at, n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'bm', at: Date.now(), pct: this.book.pct, title: this.chapTitle(a) || '', ...(a.pg != null ? { pg: a.pg } : { c: a.c, o: a.o, text: this.textAt(a.c, a.o, 90) }) }; this.notes.push(n); await db.putNote(n); }
     this.settled(this.at, false);
   }
   textAt(c, o, n) { const l = this.leaves().find(x => x.ix && x.c === c), r = l && makeRange(l.ix, o, Math.min(o + n, l.ix.total)); return r ? tidy(r.toString()).trim() : ''; }
@@ -419,7 +419,7 @@ export class Reader {
     for (const o of over) { x.s = Math.min(x.s, o.s); x.e = Math.max(x.e, o.e); if (o.note) note += (note ? '\n' : '') + o.note; await db.del('notes', o.id); }
     if (over.length) { this.notes = this.notes.filter(n => !over.includes(n)); x.text = this.textAt(x.c, x.s, x.e - x.s) || x.text; }
     const n = { id: uid(), book: this.book.id, tv: this.book.type === 'pdf' ? TEXT_VER : 0, type: 'hl', color, note, at: Date.now(), pct: this.pctOf(x.c, x.s), title: this.chapTitle({ c: x.c, o: x.s }) || '', c: x.c, s: x.s, e: x.e, text: x.text };
-    this.notes.push(n); await db.put('notes', n); this.marks(); if (withNote) this.editNote(n, true);
+    this.notes.push(n); await db.putNote(n); this.marks(); if (withNote) this.editNote(n, true);
   }
   copySel() { const t = this.sel?.text; if (!t) return; (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı')); this.unpick(); }
   noteAt(x, y) {
@@ -439,7 +439,7 @@ export class Reader {
     const pen = ibtn('edit', 'Notu düzenle', () => edit(true)), dots = h('div.dots', Object.entries(COLORS).map(([k, c]) => h('button.dot' + (n.color === k ? '.on' : ''), { type: 'button', 'aria-label': k, style: { '--c': c }, onclick: e => { n.color = k; q.style.setProperty('--c', c); dots.querySelectorAll('.dot').forEach(d => d.classList.toggle('on', d === e.currentTarget)); this.marks(); } })), pen);
     // Uzun not önce okuma görünümünde açılır; kaleme dokununca düzenlenir
     const long = !focus && (n.note || '').length > 140; view.append(...rich(n.note || '', () => null)); view.hidden = !long; ta.hidden = long; pen.hidden = !long; ta.addEventListener('input', fit);
-    let gone = false; const s = sheet([h('div.nscroll', q, dots, view, ta), h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { grow: true, cls: 'notep', onclose: () => { if (!gone) { n.note = ta.value.trim(); db.put('notes', n); this.marks(); } } });
+    let gone = false; const s = sheet([h('div.nscroll', q, dots, view, ta), h('div.acts', h('button.btn.red', { type: 'button', onclick: async () => { gone = true; this.notes = this.notes.filter(x => x !== n); await db.del('notes', n.id); this.marks(); s.close(); } }, 'Sil'), h('button.btn.pri', { type: 'button', onclick: () => s.close() }, 'Tamam'))], { grow: true, cls: 'notep', onclose: () => { if (!gone) { n.note = ta.value.trim(); db.putNote(n); this.marks(); } } });
     if (!long) fit(); if (focus) setTimeout(() => ta.focus({ preventScroll: true }), 60);
   }
   marksSoon() { clearTimeout(this.mt); this.mt = setTimeout(() => { this.marks(); this.findRefs().catch(e => console.error(e)); }, 0); }

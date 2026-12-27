@@ -5,10 +5,10 @@ import { $, h, ask, menu, sheet, toast, uid, sleep } from './util.js';
 import * as db from './db.js';
 import { S, applyLight } from './settings.js';
 import { toggle } from './panel.js';
-import { merge } from './backup.js';
+import { merge, when, edited } from './backup.js';
 
 export const URL0 = 'https://kitaplik-yedek.canbezirganci.workers.dev', PART = 16 * 1048576, DAY = 864e5;
-const SAY = { net: 'İnternete ulaşılamadı. Bağlantını kontrol edip tekrar dene.', yetki: 'Şifre doğru değil.', kod: 'Kurulum kodu doğru değil.', kurulu: 'Bu yedek zaten kurulmuş. Şifrenle bağlan.', dolu: 'Yedek için ayrılan yer doldu.', buyuk: 'Notların tek seferde gönderilemeyecek kadar büyük.', yavas: 'Çok sık denendi, bir dakika sonra tekrar dene.', cakisma: 'Bulutta başka bir telefondan gelen daha yeni bir yedek var.', sunucu: 'Bulutta geçici bir sorun var, biraz sonra tekrar dene.' };
+const SAY = { net: 'İnternete ulaşılamadı. Bağlantını kontrol edip tekrar dene.', yetki: 'Şifre doğru değil.', kod: 'Kurulum kodu doğru değil.', kurulu: 'Bu yedek zaten kurulmuş. Şifrenle bağlan.', dolu: 'Yedek için ayrılan yer doldu.', buyuk: 'Notların tek seferde gönderilemeyecek kadar büyük.', yavas: 'Çok sık denendi, bir dakika sonra tekrar dene.', cakisma: 'Öbür cihazın aynı anda yedek alıyor, birazdan yeniden denenecek.', sunucu: 'Bulutta geçici bir sorun var, biraz sonra tekrar dene.' };
 class BulutError extends Error { constructor(k) { super(SAY[k] || SAY.sunucu); this.kind = k; } }
 
 // ---- durum: { key, dev, etag, sig, at, files, covers, trash, auto }
@@ -39,15 +39,26 @@ async function sendFile(id, buf, onP) { // büyük kitap parça parça gider: ke
 export function sync(o = {}) { return running ||= run(o).catch(e => { bad = e; tell(''); if (!(e instanceof BulutError)) console.error(e); throw e; }).finally(() => { running = null; lock?.release?.().catch(() => {}); lock = null; tell(line); }); }
 let lock = null, hold = false; // lock: kitaplar giderken ekran kapanmasın, hold: bağlanırken ve geri yüklerken otomatik yedek bekler
 const awake = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } catch { /* olmasa da olur */ } };
-async function run({ manual }) {
+async function run({ manual, depth = 0, base }) {
   if (!await load()) return; const books = await db.all('books'); if (!books.length) return; // boş telefon dolu yedeği ezmesin
   const covers = {}, plain = []; for (const { cover: _, ...b } of books) { const c = await db.get('kv', 'kapak:' + b.id).catch(() => null); if (c?.buf) covers[b.id] = { type: c.type, size: c.buf.byteLength }; plain.push({ ...b, coverType: c?.type }); }
   const data = { v: 1, books: plain, notes: await db.all('notes'), stats: await db.get('kv', 'stats') || {}, settings: S }, text = JSON.stringify(data), sig = hexOf(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  // Bu cihazda silinenler (gone): öbür cihazda dursa bile buraya geri gelmez
+  const now = new Set([...books.map(b => b.id), ...data.notes.map(x => x.id)]); st.gone = [...new Set([...(st.gone || []), ...(st.ids || [])])].filter(x => !now.has(x)).slice(-2000); st.ids = [...now];
+  const join = async () => { tell('Öbür cihazınla birleştiriliyor…'); const p = await call('/veri'), etag = p.headers.get('x-surum'), d = await p.json(), n = await merge(d, source(), null, { keep: true, gone: st.gone }); st.etag = etag; st.sig = ''; st.files = null; await store(); if (n) { const lib = window.kitaplik?.lib; lib?.covers.clear(); await lib?.refresh(); if (depth === 0) toast('Öbür cihazındaki değişiklikler geldi'); } return run({ manual, depth: depth + 1, base: d }); };
+  let L = null; if (st.etag && depth < 3 && (manual || Date.now() - (st.look || 0) > 6e5)) { L = await json('/liste'); st.look = Date.now(); if (L.veri && L.veri.etag !== st.etag && L.veri.cihaz !== st.dev) return join(); } // öbür cihaz yazmış mı
+  if (base) { // birleştikten sonra buluttan ilerideysek yaz; yoksa iki cihaz birbirine boş yere yazıp durur
+    const B = new Map(base.books.map(b => [b.id, b])), N = new Map((base.notes || []).map(x => [x.id, x])), T = base.stats || {}; if (!(books.some(b => !B.has(b.id) || when(b) > when(B.get(b.id))) || data.notes.some(x => !N.has(x.id) || edited(x) > edited(N.get(x.id))) || Object.entries(data.stats).some(([k, v]) => v > (T[k] || 0)))) { st.sig = sig; await store(); }
+  }
   // Önce notlar ve kaldığın yerler: küçük ve en değerlisi onlar
   if (sig !== st.sig) { tell('Notlar gönderiliyor…'); const put = () => json('/veri', { method: 'PUT', body: text, headers: { 'Content-Type': 'application/json', 'x-kitap': String(books.length), 'x-cihaz': st.dev, ...(st.etag ? { 'x-onceki': st.etag } : {}) } });
-    const r = await put().catch(async e => { if (e.kind !== 'cakisma') throw e; const v = (await json('/liste')).veri; if (v?.cihaz !== st.dev) throw e; st.etag = v.etag; return put(); }); // kendi yazdığımızın cevabı yolda kaybolmuşsa çakışma değildir
-     st.etag = r.etag; st.sig = sig; await store(); }
-  if (manual || !st.files || Date.now() - (st.listed || 0) > DAY) { const L = await json('/liste'); st.files = L.dosya; st.covers = L.kapak; st.listed = Date.now(); }
+    let r; try { r = await put(); } catch (e) {
+      if (e.kind !== 'cakisma' || depth > 2) throw e; const v = (await json('/liste')).veri;
+      if (v?.cihaz === st.dev) { st.etag = v.etag; r = await put(); } // kendi yazdığımızın cevabı yolda kaybolmuş
+      else return join();
+    }
+    st.etag = r.etag; st.sig = sig; await store(); }
+  if (manual || !st.files || Date.now() - (st.listed || 0) > DAY) { L ||= await json('/liste'); st.files = L.dosya; st.covers = L.kapak; st.listed = Date.now(); }
   const need = books.filter(b => !(b.id in st.files) || (b.size && st.files[b.id] !== b.size)); let n = 0, err = null; if (need.length) { st.left = need.length; await store(); }
   for (const b of need) {
     if (reading()) { tell(''); return; } // kitap kapanınca kaldığı yerden sürer
@@ -63,9 +74,9 @@ async function run({ manual }) {
 }
 
 // ---- geri yükleme: telefondakinin üstüne ekler, daha yeni olan kalır
+const source = lost => ({ file: async b => { try { const u = await (await call('/dosya/' + b.id)).arrayBuffer(); if (hexOf((await crypto.subtle.digest('SHA-256', u)).slice(0, 12)) !== b.id) throw new Error('kitap bozuk indi'); return u; } catch (e) { if (e.kind === 'net') throw e; console.warn(b.title, e); lost?.(); return null; } }, cover: async id => { try { return new Uint8Array(await (await call('/kapak/' + id)).arrayBuffer()); } catch { return null; } } });
 async function pull(onP) {
-  const r = await call('/veri'), etag = r.headers.get('x-surum'), d = await r.json(); let lost = 0;
-  const n = await merge(d, { file: async b => { try { const u = await (await call('/dosya/' + b.id)).arrayBuffer(); if (hexOf((await crypto.subtle.digest('SHA-256', u)).slice(0, 12)) !== b.id) throw new Error('kitap bozuk indi'); return u; } catch (e) { if (e.kind === 'net') throw e; console.warn(b.title, e); lost++; return null; } }, cover: async id => { try { return new Uint8Array(await (await call('/kapak/' + id)).arrayBuffer()); } catch { return null; } } }, onP);
+  const r = await call('/veri'), etag = r.headers.get('x-surum'), d = await r.json(); let lost = 0; const n = await merge(d, source(() => lost++), onP);
   st.etag = etag; st.sig = ''; st.files = null; await store(); return { n, lost };
 }
 
@@ -87,8 +98,7 @@ export function cloudSettings(lib) {
   const box = h('div.bulut'), act = (l, run, cls = '') => h('button.btn' + cls, { type: 'button', onclick: run }, l);
   const fresh = async () => { applyLight(); lib.kis.apply(); lib.covers.clear(); await lib.refresh(); };
   const restore = async () => { hold = true; const s = sheet([h('h3.mt', 'Yedek indiriliyor'), h('p.mp', 'Uygulamayı açık tut.')]), p = s.body.lastChild; try { const { n, lost } = await pull(x => { p.textContent = `Uygulamayı açık tut. %${Math.round(x * 100)}`; }); await fresh(); toast(lost ? `${n - lost} kitap geldi, ${lost} kitabın dosyası bulutta yoktu` : `Yedekten ${n} kitap yüklendi`); draw(); } catch (e) { toast(e.message); } hold = false; s.close(); };
-  const now = async () => { try { await sync({ manual: true }); toast(bad ? bad.message : 'Yedek güncel'); } catch (e) { if (e.kind === 'cakisma') clash(); else if (e.kind === 'yetki') { st = null; await store(); toast('Şifren değişmiş, yeniden bağlan'); } else toast(e.message); } draw(); };
-  const clash = async () => { if (await ask('Bulutta daha yeni yedek var', 'Başka bir telefondan gelmiş. İkisini birleştireyim mi? Telefonundaki hiçbir kitap silinmez, her kitapta en son okuduğun yer kalır.', 'Birleştir')) { await restore(); now(); } };
+  const now = async () => { try { await sync({ manual: true }); toast(bad ? bad.message : 'Yedek güncel'); } catch (e) { if (e.kind === 'yetki') { st = null; await store(); toast('Şifren değişmiş, yeniden bağlan'); } else toast(e.message); } draw(); };
   async function connect() {
     let info; try { info = await json('/durum', {}, null); } catch (e) { return toast(e.message); }
     const first = !info.kurulu, inp = (id, type, ph, ac) => h('input', { id, type, placeholder: ph, 'aria-label': ph, autocomplete: ac, autocapitalize: 'off', spellcheck: 'false' }), usr = h('input', { type: 'text', autocomplete: 'username', value: 'kitaplik', tabindex: '-1', 'aria-hidden': 'true' }), kod = first && inp('bulut-kod', 'text', 'Kurulum kodu', 'off'), pw = inp('bulut-sifre', 'password', first ? 'Yeni şifre belirle' : 'Yedek şifren', first ? 'new-password' : 'current-password'), pw2 = first && inp('bulut-sifre2', 'password', 'Şifreyi tekrar yaz', 'new-password'), msg = h('p.hint'), btn = h('button.btn.pri.wide', { type: 'submit' }, first ? 'Kur ve yedekle' : 'Bağlan'); usr.hidden = true;
