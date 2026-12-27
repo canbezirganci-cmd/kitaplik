@@ -15,9 +15,13 @@ class BulutError extends Error { constructor(k) { super(SAY[k] || SAY.sunucu); t
 let st, running = null, line = '', bad = null; const subs = new Set(), tell = t => { line = t; subs.forEach(f => f()); };
 const load = async () => st === undefined ? st = await db.get('kv', 'bulut').catch(() => null) || null : st, store = () => st ? db.put('kv', st, 'bulut') : db.del('kv', 'bulut');
 
+// iPhone arka plana geçen uygulamayı dondurur ve yoldaki istek çoğu zaman hiç sonuçlanmaz: dönünce iptal edilip yeniden denenir
+const live = new Set(); let hidAt = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (Date.now() - hidAt > 4000) for (const c of live) { c.frozen = true; c.abort(); } });
 async function call(path, o = {}, key = st?.key) {
   for (let n = 0; ; n++) {
-    let r; try { r = await fetch(URL0 + path, { ...o, headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...o.headers }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); } catch { if (n < 2 && navigator.onLine !== false) { await sleep(1500 * (n + 1)); continue; } throw new BulutError('net'); }
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), 240000); live.add(c);
+    let r; try { r = await fetch(URL0 + path, { ...o, signal: c.signal, headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...o.headers }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); r = new Response(r.status === 204 ? null : await r.arrayBuffer(), { status: r.status, headers: r.headers }); } catch { if (c.frozen && n < 9) { await sleep(800); continue; } if (n < 2 && navigator.onLine !== false) { await sleep(1500 * (n + 1)); continue; } throw new BulutError('net'); } finally { clearTimeout(tm); live.delete(c); }
     if (r.ok) return r; const k = (await r.json().catch(() => ({}))).hata || 'sunucu'; if ((k === 'yavas' || r.status >= 500 && k === 'sunucu') && n < 3) { await sleep(k === 'yavas' ? 20000 : 2000 * (n + 1)); continue; } throw new BulutError(k);
   }
 }
@@ -32,7 +36,9 @@ async function sendFile(id, buf, onP) { // büyük kitap parça parça gider: ke
   for (let i = 0; i * PART < buf.byteLength; i++) { onP?.(i * PART / buf.byteLength); L.push(await json(`/dosya/${id}?parca=${i + 1}&yukleme=${u}`, { method: 'PUT', body: buf.slice(i * PART, (i + 1) * PART) })); }
   await call(`/dosya/${id}?bitir=${u}`, { method: 'POST', body: JSON.stringify(L) });
 }
-export function sync(o = {}) { return running ||= run(o).catch(e => { bad = e; tell(''); if (!(e instanceof BulutError)) console.error(e); throw e; }).finally(() => { running = null; tell(line); }); }
+export function sync(o = {}) { return running ||= run(o).catch(e => { bad = e; tell(''); if (!(e instanceof BulutError)) console.error(e); throw e; }).finally(() => { running = null; lock?.release?.().catch(() => {}); lock = null; tell(line); }); }
+let lock = null, hold = false; // lock: kitaplar giderken ekran kapanmasın, hold: bağlanırken ve geri yüklerken otomatik yedek bekler
+const awake = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } catch { /* olmasa da olur */ } };
 async function run({ manual }) {
   if (!await load()) return; const books = await db.all('books'); if (!books.length) return; // boş telefon dolu yedeği ezmesin
   const covers = {}, plain = []; for (const { cover: _, ...b } of books) { const c = await db.get('kv', 'kapak:' + b.id).catch(() => null); if (c?.buf) covers[b.id] = { type: c.type, size: c.buf.byteLength }; plain.push({ ...b, coverType: c?.type }); }
@@ -42,16 +48,18 @@ async function run({ manual }) {
     const r = await put().catch(async e => { if (e.kind !== 'cakisma') throw e; const v = (await json('/liste')).veri; if (v?.cihaz !== st.dev) throw e; st.etag = v.etag; return put(); }); // kendi yazdığımızın cevabı yolda kaybolmuşsa çakışma değildir
      st.etag = r.etag; st.sig = sig; await store(); }
   if (manual || !st.files || Date.now() - (st.listed || 0) > DAY) { const L = await json('/liste'); st.files = L.dosya; st.covers = L.kapak; st.listed = Date.now(); }
-  const need = books.filter(b => !(b.id in st.files) || (b.size && st.files[b.id] !== b.size)); let n = 0;
+  const need = books.filter(b => !(b.id in st.files) || (b.size && st.files[b.id] !== b.size)); let n = 0, err = null; if (need.length) { st.left = need.length; await store(); }
   for (const b of need) {
     if (reading()) { tell(''); return; } // kitap kapanınca kaldığı yerden sürer
-    const say = p => tell(`Kitaplar gönderiliyor ${n + 1} / ${need.length}${p ? `, %${Math.round(p * 100)}` : ''}`); say(); const f = await db.get('files', b.id); n++; if (!f) continue; n--; await sendFile(b.id, f, say); n++; st.files[b.id] = f.byteLength; await store();
+    const say = p => tell(`Kitaplar gönderiliyor ${n + 1} / ${need.length}${p ? `, %${Math.round(p * 100)}` : ''}. Uygulamadan çıkarsan durur, dönünce sürer.`); say(); awake(); const f = await db.get('files', b.id); n++; if (!f) continue; try { await sendFile(b.id, f, say); } catch (e) { if (e.kind !== 'sunucu') throw e; console.warn('kitap gönderilemedi', b.id); err = e; continue; } // bir kitap takılırsa ötekiler beklemesin
+    st.files[b.id] = f.byteLength; st.left--; await store();
   }
   for (const [id, c] of Object.entries(covers)) if (st.covers[id] !== c.size) { if (reading()) { tell(''); return; } const x = await db.get('kv', 'kapak:' + id); await call('/kapak/' + id, { method: 'PUT', body: x.buf, headers: { 'Content-Type': c.type || 'image/jpeg' } }); st.covers[id] = c.size; }
   // Telefondan silinen kitap bulutta 30 gün daha durur
   const have = new Set(books.map(b => b.id)), T = st.trash ||= {}; for (const id of Object.keys(T)) if (have.has(id)) delete T[id];
   for (const id of new Set([...Object.keys(st.files), ...Object.keys(st.covers)])) if (!have.has(id)) { T[id] ||= Date.now(); if (Date.now() - T[id] > 30 * DAY) { await call('/dosya/' + id, { method: 'DELETE' }); await call('/kapak/' + id, { method: 'DELETE' }); delete st.files[id]; delete st.covers[id]; delete T[id]; } }
-  st.at = Date.now(); bad = null; await store(); tell('');
+  if (err) throw err;
+  st.at = Date.now(); st.left = 0; bad = null; await store(); tell('');
 }
 
 // ---- geri yükleme: telefondakinin üstüne ekler, daha yeni olan kalır
@@ -62,9 +70,11 @@ async function pull(onP) {
 }
 
 // ---- kendiliğinden yedek: kitaplıkta boş bir anda, en sık iki dakikada bir
+export let nudge = () => {}; // kitap eklenince çağrılır
 export function autoSync(lib) {
-  let last = 0, t; const go = async () => { if (!await load() || st.auto === false || running || reading() || document.hidden || navigator.onLine === false || $('#layers').childElementCount || Date.now() - last < 12e4) return; last = Date.now(); sync().catch(() => {}); };
-  const soon = () => { clearTimeout(t); t = setTimeout(go, 6000); }; new MutationObserver(soon).observe($('#reader'), { attributes: true, attributeFilter: ['class'] }); document.addEventListener('visibilitychange', () => document.hidden || soon()); setInterval(go, 15 * 6e4); soon();
+  // Yarım kalan ya da internet yüzünden olmayan yedek iki dakikayı beklemez, birkaç saniye içinde sürer
+  let last = 0, t, fails = 0; const go = async () => { if (!await load() || st.auto === false && !st.left || hold || running || reading() || document.hidden || navigator.onLine === false) return; const w = (st.left || fails ? 4000 : 12e4) - Date.now() + last; if (w > 0) { clearTimeout(t); t = setTimeout(go, w + 50); return; } last = Date.now(); sync().then(() => { fails = 0; }, e => { if (e.kind === 'net' && fails++ < 6) { clearTimeout(t); t = setTimeout(go, 15000 * fails); } }); };
+  const soon = () => { clearTimeout(t); t = setTimeout(go, st?.left ? 1500 : 6000); }; nudge = () => { last = 0; soon(); }; addEventListener('online', soon); new MutationObserver(soon).observe($('#reader'), { attributes: true, attributeFilter: ['class'] }); document.addEventListener('visibilitychange', () => document.hidden || soon()); setInterval(go, 15 * 6e4); soon();
   setTimeout(async () => { if (await load() && st.at && Date.now() - st.at > 7 * DAY && !reading()) toast(`Bulut yedeği ${Math.floor((Date.now() - st.at) / DAY)} gündür alınamadı`, { label: 'Bak', run: () => lib.settings() }); }, 20000);
 }
 
@@ -73,27 +83,27 @@ const ago = t => { const m = Math.floor((Date.now() - t) / 6e4); return m < 1 ? 
 export function cloudSettings(lib) {
   const box = h('div.bulut'), act = (l, run, cls = '') => h('button.btn' + cls, { type: 'button', onclick: run }, l);
   const fresh = async () => { applyLight(); lib.kis.apply(); lib.covers.clear(); await lib.refresh(); };
-  const restore = async () => { const s = sheet([h('h3.mt', 'Yedek indiriliyor'), h('p.mp', 'Uygulamayı açık tut.')]), p = s.body.lastChild; try { const { n, lost } = await pull(x => { p.textContent = `Uygulamayı açık tut. %${Math.round(x * 100)}`; }); await fresh(); toast(lost ? `${n - lost} kitap geldi, ${lost} kitabın dosyası bulutta yoktu` : `Yedekten ${n} kitap yüklendi`); draw(); } catch (e) { toast(e.message); } s.close(); };
+  const restore = async () => { hold = true; const s = sheet([h('h3.mt', 'Yedek indiriliyor'), h('p.mp', 'Uygulamayı açık tut.')]), p = s.body.lastChild; try { const { n, lost } = await pull(x => { p.textContent = `Uygulamayı açık tut. %${Math.round(x * 100)}`; }); await fresh(); toast(lost ? `${n - lost} kitap geldi, ${lost} kitabın dosyası bulutta yoktu` : `Yedekten ${n} kitap yüklendi`); draw(); } catch (e) { toast(e.message); } hold = false; s.close(); };
   const now = async () => { try { await sync({ manual: true }); toast(bad ? bad.message : 'Yedek güncel'); } catch (e) { if (e.kind === 'cakisma') clash(); else if (e.kind === 'yetki') { st = null; await store(); toast('Şifren değişmiş, yeniden bağlan'); } else toast(e.message); } draw(); };
   const clash = async () => { if (await ask('Bulutta daha yeni yedek var', 'Başka bir telefondan gelmiş. İkisini birleştireyim mi? Telefonundaki hiçbir kitap silinmez, her kitapta en son okuduğun yer kalır.', 'Birleştir')) { await restore(); now(); } };
   async function connect() {
     let info; try { info = await json('/durum', {}, null); } catch (e) { return toast(e.message); }
     const first = !info.kurulu, inp = (id, type, ph, ac) => h('input', { id, type, placeholder: ph, 'aria-label': ph, autocomplete: ac, autocapitalize: 'off', spellcheck: 'false' }), usr = h('input', { type: 'text', autocomplete: 'username', value: 'kitaplik', tabindex: '-1', 'aria-hidden': 'true' }), kod = first && inp('bulut-kod', 'text', 'Kurulum kodu', 'off'), pw = inp('bulut-sifre', 'password', first ? 'Yeni şifre belirle' : 'Yedek şifren', first ? 'new-password' : 'current-password'), pw2 = first && inp('bulut-sifre2', 'password', 'Şifreyi tekrar yaz', 'new-password'), msg = h('p.hint'), btn = h('button.btn.pri.wide', { type: 'submit' }, first ? 'Kur ve yedekle' : 'Bağlan'); usr.hidden = true;
     const f = h('form.aikey', { onsubmit: async e => {
-      e.preventDefault(); const p = pw.value; if (first && !kod.value.trim()) { msg.textContent = 'Kurulum kodunu yaz.'; return; } if (p.length < 8) { msg.textContent = 'Şifre en az 8 karakter olsun.'; return; } if (first && p !== pw2.value) { msg.textContent = 'İki şifre aynı değil.'; return; } btn.disabled = true; msg.textContent = 'Bağlanıyor…';
+      e.preventDefault(); const p = pw.value; if (first && !kod.value.trim()) { msg.textContent = 'Kurulum kodunu yaz.'; return; } if (p.length < 8) { msg.textContent = 'Şifre en az 8 karakter olsun.'; return; } if (first && p !== pw2.value) { msg.textContent = 'İki şifre aynı değil.'; return; } btn.disabled = true; msg.textContent = 'Bağlanıyor…'; hold = true;
       try {
         const key = await derive(p); if (first) await call('/kur', { method: 'POST', body: JSON.stringify({ kod: kod.value.trim().toUpperCase(), anahtar: key }) }, null); const L = await json('/liste', {}, key); st = { key, dev: uid(), auto: true, trash: {}, files: L.dosya, covers: L.kapak, listed: Date.now() }; s.close();
         if (L.veri) { // doluysa önce geri yükle: yeni telefon eski yedeği ezmesin
-          if (await ask('Yedeğin bulundu', `${L.veri.kitap} kitap, ${size(L.toplam)}. Son yedek ${ago(+L.veri.at)}. Bu telefona yükleyeyim mi?`, 'Yükle')) { await store(); await restore(); } else { st = null; await store(); draw(); return toast('Bağlanmadı, yedeğine dokunulmadı'); }
+          if (await ask('Yedeğin bulundu', `${L.veri.kitap} kitap, ${size(L.toplam)}. Son yedek ${ago(+L.veri.at)}. Bu telefona yükleyeyim mi?`, 'Yükle')) { await store(); await restore(); } else { st = null; hold = false; await store(); draw(); return toast('Bağlanmadı, yedeğine dokunulmadı'); }
         }
-        await store(); draw(); now();
-      } catch (x) { msg.textContent = x.message || 'Olmadı'; btn.disabled = false; }
+        await store(); hold = false; draw(); now();
+      } catch (x) { hold = false; msg.textContent = x.message || 'Olmadı'; btn.disabled = false; }
     } }, h('h3.mt', first ? 'Bulut yedeğini kur' : 'Yedeğine bağlan'), h('p.mp', first ? 'Bir şifre belirle ve unutma: telefonun değişirse kitaplarını bununla geri alırsın.' : 'Yedeği kurarken belirlediğin şifreyi yaz.'), usr, kod, pw, pw2, btn, msg), s = sheet(f);
   }
   const more = () => menu('Bulut yedeği', [{ icon: 'undo', label: 'Buluttan geri yükle', sub: 'Telefondakinin üstüne ekler, bir şey silmez', run: restore }, { icon: 'close', label: 'Bu telefonun bağlantısını kes', sub: 'Buluttaki yedek durur', run: async () => { st = null; await store(); draw(); } }]);
   async function draw() {
     await load(); if (!st) { box.replaceChildren(h('p.hint', 'Kitapların, notların ve kaldığın yerler sana ait özel bir depoya kendiliğinden kopyalansın. Telefonun kaybolsa da geri gelir.'), h('div.acts', act('Bulut yedeğini aç', connect, '.pri'))); return; }
-    const total = Object.values(st.files || {}).reduce((a, b) => a + b, 0), info = h('p.hint'), btn = act('Şimdi yedekle', now, '.pri'), say = () => { btn.disabled = !!running; info.textContent = running && line ? line : (st.at ? `Son yedek ${ago(st.at)}. ${Object.keys(st.files || {}).length} kitap, ${size(total)}.` : 'Henüz yedek alınmadı.') + (bad ? ' Son deneme olmadı: ' + bad.message : ''); };
+    const total = Object.values(st.files || {}).reduce((a, b) => a + b, 0), info = h('p.hint'), btn = act('Şimdi yedekle', now, '.pri'), say = () => { btn.disabled = !!running; info.textContent = running && line ? line : (st.at ? `Son yedek ${ago(st.at)}. ${Object.keys(st.files || {}).length} kitap, ${size(total)}.${st.left ? ` ${st.left} kitap yarım kaldı, kendiliğinden sürecek.` : ''}` : 'Henüz yedek alınmadı.') + (bad ? ' Son deneme olmadı: ' + bad.message : ''); };
     box.replaceChildren(info, toggle('bulut-oto', 'Kendiliğinden yedekle', 'Kitap okurken beklemeye geçer', st.auto !== false, v => { st.auto = v; store(); }), h('div.acts', act('Seçenekler', more), btn)); say(); subs.clear(); subs.add(() => box.isConnected && (running ? say() : draw()));
   }
   draw(); return [h('h4', 'Bulut yedeği'), box];

@@ -11,7 +11,7 @@ import { makeCover, isPlain, coverStats, load as loadImg, hash } from './covers.
 import { pictureGrid } from './gallery.js';
 import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
-import { cloudSettings } from './bulut.js';
+import { cloudSettings, nudge } from './bulut.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
 
@@ -171,7 +171,7 @@ export class Library {
         await db.put('files', buf, id); try { await db.putCover(id, b.cover); await db.putBook(b); this.covers.set(id, b.cover); } catch (e) { await db.delBook(id); throw e; } ok++; one = b;
       } catch (e) { console.error(e); bad.push(`${f.name}: ${e?.name === 'QuotaExceededError' ? 'uygulamaya ayrılan yer doldu' : e.message || 'açılamadı'}`); }
     }
-    busy(); await this.refresh();
+    busy(); await this.refresh(); if (ok) nudge();
     if (bad.length) sheet([h('h3.mt', bad.length === 1 ? 'Bir dosya eklenemedi' : `${bad.length} dosya eklenemedi`), bad.map(x => h('p.mp', x))]);
     else if (ok === 1) toast(`“${one.title}” eklendi`, { label: 'Oku', run: () => this.openBook(one) }); else if (ok) toast(`${ok} kitap eklendi`);
   }
