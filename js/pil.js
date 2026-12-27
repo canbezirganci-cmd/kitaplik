@@ -1,13 +1,74 @@
-// Pil bilgisi: iPhone web uygulamalarına pili göstermez, bu yüzden Kestirmeler uygulaması getirir.
-// Kestirme pili okur ve uygulamayı webapp://…/kitaplik/?pil=61 adresiyle açar. (Deneme aşamasında: gelen bilgi yalnız gösterilir.)
-import { toast } from './util.js';
+// Okuma pili: "bu pille daha ne kadar okuyabilirim?" iPhone pili web uygulamalarına göstermez; yüzde ya Kestirmeler'den
+// gelir (bulut/worker.js, /pil) ya da sıvıyı sürükleyerek elle verilir. Telefonun okurken ne hızla tükettiği iki bilgi arasından öğrenilir.
+import { $, h, sheet, toast, dur, clamp } from './util.js';
+import { S } from './settings.js';
+import { toggle } from './panel.js';
+import { api, linked, URL0 } from './bulut.js';
 
-// "61", "%61", "61,0" ya da 0,61 gelebilir
-export function parse(t) { const s = String(t ?? '').replace(/[^\d.,]/g, '').replace(',', '.'); if (!s) return null; let v = parseFloat(s); if (s.includes('.') && v <= 1) v *= 100; return v >= 0 && v <= 100 ? Math.round(v) : null; }
-export const lastBattery = () => { try { return JSON.parse(localStorage.getItem('pil')); } catch { return null; } };
-let got;
-export function receive() { // adresteki bilgiyi alır ve siler; yeniden yüklemede eski bilgi yeni sanılmaz
-  const q = new URLSearchParams(location.search); if (!q.has('pil')) return; const p = parse(q.get('pil')), raw = q.get('pil'); history.replaceState(null, '', location.pathname + location.hash);
-  if (p != null) try { localStorage.setItem('pil', JSON.stringify({ p, at: Date.now() })); } catch { /* dolu */ } got = p != null ? `Kestirme çalıştı: pilin %${p}` : `Kestirme açtı ama pil okunamadı (gelen: “${raw.slice(0, 30) || 'boş'}”)`;
+// ---- durum: p yüzde, at ne zaman, r o andan beri okunan süre (ms), a öğrenme başlangıcı, D/H öğrenilen düşüş ve saat
+const HR = 3.6e6, FIRST = 12, FIRSTH = .75; // ilk tahmin: saatte %12, üç çeyrek saatlik ağırlıkla
+let P; try { P = JSON.parse(localStorage.getItem('okuma-pili')); } catch { /* boş */ } P ||= { D: 0, H: 0 };
+const keep = () => { try { localStorage.setItem('okuma-pili', JSON.stringify(P)); } catch { /* dolu */ } };
+export const rate = () => clamp((FIRST * FIRSTH + P.D) / (FIRSTH + P.H), 2, 60);
+export function level(now = Date.now()) { if (P.p == null || now - P.at > 10 * HR) return null; const read = P.r / HR, idle = Math.max(0, (now - P.at) / HR - read); return clamp(P.p - rate() * read - 1.5 * idle, 0, 100); }
+export const minutes = () => { const l = level(); return l == null ? null : l / rate() * 60; };
+export const about = m => { const s = m < 60 ? 5 : m < 240 ? 10 : 30, v = Math.round(m / s) * s; return v < 5 ? '5 dk’dan az' : dur(v); };
+export function setLevel(p, src, at = Date.now()) {
+  const n = { p, at, r: 0 }, a = P.a; P.warned = false;
+  if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= .25) { if (read / wall > .6) { P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
+  Object.assign(P, { p, at, r: 0, src }); P.a = { ...P.a }; keep(); paintButton();
 }
-export function announce() { if (got) toast(got, { label: 'Tamam', run() {} }); got = null; }
+export function addRead(ms) { // okuyucu her sayfada bildirir
+  if (P.p == null) return; P.r += ms; if (P.a) P.a.r += ms; keep(); const m = minutes(); if (m != null && m < 20 && !P.warned && S.pilUyar) { P.warned = true; keep(); toast(`Pilin yaklaşık ${about(m)} daha yeter`, { label: 'Tamam', run() {} }); }
+}
+
+// ---- Kestirmeler'den gelen bilgi
+async function fetchLevel() { const l = await linked(); if (!l?.pil) return false; const d = await (await api('/pil')).json(); if (d.p == null || d.at === P.sat) return d.yas < 90000; P.sat = d.at; const fresh = d.yas < 90000; if (Date.now() - d.yas > (P.at || 0)) { setLevel(d.p, 'k', Date.now() - d.yas); if (fresh) toast(`Pil %${d.p}, yaklaşık ${about(minutes())} okursun`); } keep(); return fresh; }
+export function watchBattery() { let n = 0; const go = async k => { const me = k || ++n; for (const w of [300, 1700, 4000]) { await new Promise(r => setTimeout(r, w)); if (document.hidden || me !== n || navigator.onLine === false) return; try { if (await fetchLevel()) return; } catch { return; } } }; document.addEventListener('visibilitychange', () => document.hidden || go()); go(); setInterval(() => document.hidden || paintButton(), 6e4); }
+
+// ---- ana sayfadaki küçük pil
+const tone = l => l == null ? '' : l < 15 ? '.az' : l < 35 ? '.orta' : '';
+export function batteryButton() {
+  const l = level(), m = minutes(), v = l == null ? null : Math.round(l);
+  return h('button.pil' + tone(l), { type: 'button', 'aria-label': v == null ? 'Okuma pili, yüzdeyi gir' : `Okuma pili, tahminen yüzde ${v}, yaklaşık ${about(m)} okuyabilirsin`, onclick: () => openBattery(), style: { '--p': (v ?? 0) / 100 } }, h('i'), v == null ? h('b', '%') : [h('b', String(v)), h('small', m < 95 ? Math.max(5, Math.round(m / 5) * 5) + ' dk' : Math.round(m / 60) + ' sa')]);
+}
+const paintButton = () => { const b = $('#lib .pil'); if (b) b.replaceWith(batteryButton()); };
+
+// ---- sıvı: parmakla yükselir, çalkalanır, durulunca çizim de durur
+function vessel(value, onmove, onset) {
+  const W = 118, H = 196, q = Math.min(2, devicePixelRatio || 1), c = h('canvas', { width: W * q, height: H * q }), num = h('b'), el = h('div.kap', { role: 'slider', tabindex: '0', 'aria-label': 'Pil yüzdesi', 'aria-valuemin': '0', 'aria-valuemax': '100' }, c, num), x = c.getContext('2d'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let t = value ?? 50, y = still ? t : 0, v = 0, amp = still ? 0 : 7, ph = 0, last = 0, raf = 0, known = value != null, drag = null; const col = l => l < 15 ? ['#ff8a5c', '#d23a2a'] : l < 35 ? ['#ffd07a', '#ef8f2f'] : ['#ffe0a0', '#f0a040'];
+  const label = () => { num.textContent = known ? '%' + Math.round(t) : '%?'; el.setAttribute('aria-valuenow', Math.round(t)); el.classList.toggle('bos', !known); };
+  function paint() {
+    x.setTransform(q, 0, 0, q, 0, 0); x.clearRect(0, 0, W, H); const top = H - y / 100 * (H - 6), [a, b] = col(t); x.globalAlpha = known ? 1 : .35;
+    for (const [k, o, s] of [[1, .42, 1.6], [0, 1, 0]]) { const g = x.createLinearGradient(0, top - 8, 0, H); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.globalAlpha = (known ? 1 : .35) * o; x.beginPath(); x.moveTo(0, H); for (let i = 0; i <= W; i += 4) x.lineTo(i, top - k * 3 * Math.min(1, amp / 3) + amp * (Math.sin(i / 23 + ph + s) * .7 + Math.sin(i / 11 - ph * 1.4 + s) * .3) - v * .012 * (i / W - .5)); x.lineTo(W, H); x.fill(); }
+    x.globalAlpha = .5; x.strokeStyle = '#fff6dc'; x.lineWidth = 1.4; x.beginPath(); for (let i = 3; i <= W - 3; i += 4) x.lineTo(i, top + 1.2 + amp * (Math.sin(i / 23 + ph) * .7 + Math.sin(i / 11 - ph * 1.4) * .3)); x.stroke(); x.globalAlpha = 1;
+  }
+  function tick(now) { raf = 0; if (!el.isConnected) return; const dt = Math.min(.04, (now - last) / 1000 || .016); last = now; const k = drag ? 260 : 90, d = drag ? 26 : 13; v += (k * (t - y) - d * v) * dt; y += v * dt; amp += ((drag ? 2.4 : 0) + Math.min(9, Math.abs(v) * .06) - amp) * dt * (Math.abs(v) > 20 ? 5 : .75); ph += dt * 4.2; paint(); if (drag || Math.abs(t - y) > .1 || Math.abs(v) > .5 || amp > .15) raf = requestAnimationFrame(tick); else { y = t; amp = 0; paint(); } }
+  const run = () => { if (still) { y = t; paint(); } else if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }, to = (n, done) => { known = true; t = clamp(Math.round(n), 0, 100); label(); onmove(t); run(); if (done) onset(t); };
+  const at = e => { const r = el.getBoundingClientRect(); return 100 - (e.clientY - r.top) / r.height * 100; };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); const p = at(e); drag = { id: e.pointerId, off: known && Math.abs(p - t) < 14 ? p - t : 0 }; try { el.setPointerCapture(e.pointerId); } catch { /* parmak kalkmış */ } to(p - drag.off); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === drag?.id) to(at(e) - drag.off); }); const up = e => { if (e.pointerId !== drag?.id) return; drag = null; run(); onset(t); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('keydown', e => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); to(t + d, true); } }); label(); el.start = () => { paint(); run(); }; return el;
+}
+
+// ---- panel
+const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'az önce' : m < 60 ? m + ' dk önce' : Math.round(m / 60) + ' saat önce'; };
+export async function openBattery() {
+  const lib = window.kitaplik?.lib, big = h('b.sure'), sub = h('span.okur'), book = h('p.kitaba'), info = h('p.hint'), l = level(), b = lib?.recent()[0], left = b && b.pct > .03 && b.pct < .995 && b.time > 6e5 ? b.time / 6e4 * (1 - b.pct) / b.pct : null;
+  const say = p => {
+    const m = p == null ? null : p / rate() * 60; big.textContent = m == null ? 'Pilin kaçta?' : about(m); sub.textContent = m == null ? 'Sıvıyı parmağınla, ekranın üstünde yazan yüzdeye getir.' : m < 5 ? 'Şarja takma vakti.' : 'daha okuyabilirsin';
+    book.hidden = m == null || !left; if (left && m != null) book.replaceChildren(h('strong', b.title), left <= m * .9 ? ` bu pille biter, yaklaşık ${about(left)} kaldı.` : left <= m * 1.15 ? ` ucu ucuna: yaklaşık ${about(left)} kaldı.` : ` için yaklaşık ${about(left)} gerek, pilin ona yetmez.`);
+  };
+  const note = () => { info.textContent = (P.p == null ? '' : `Son bilgi %${P.p}, ${P.src === 'k' ? 'Kestirme’den ' : 'senden '}${ago(P.at)}. `) + (P.H < .5 ? 'İlk tahmin kaba. Okudukça ve yüzde geldikçe senin telefonunu öğrenecek.' : `Telefonun okurken saatte yaklaşık %${Math.round(rate())} harcıyor.`); };
+  const v = vessel(l, say, p => { setLevel(p, 'e'); note(); }), way = h('div.acts'), s = sheet([h('h3.mt', 'Okuma pili'), h('div.pilrow', v, h('div', big, sub, book)), info, toggle('pil-uyar', 'Azalınca haber ver', 'Yaklaşık 20 dakika kalınca, okurken bir kez', S.pilUyar, x => { S.pilUyar = x; }), way]); say(l); note(); v.start();
+  const c = await linked(); way.replaceChildren(h('button.btn' + (c?.pil ? '' : '.pri'), { type: 'button', onclick: () => { s.close(); guide(); } }, c?.pil ? 'Kestirme kurulumu' : 'Yüzde kendiliğinden gelsin'));
+}
+const copy = (t, b) => navigator.clipboard.writeText(t).then(() => { b.textContent = 'Kopyalandı'; setTimeout(() => { b.textContent = 'Kopyala'; }, 1800); }, () => toast('Kopyalanamadı'));
+async function guide() {
+  const c = await linked(); if (!c) return toast('Önce Ayarlar’dan bulut yedeğini aç');
+  let key; try { key = await c.batteryKey(); } catch (e) { return toast(e.message); } const box = t => { const b = h('button.btn', { type: 'button', onclick: () => copy(t, b) }, 'Kopyala'); return h('div.kopya', h('code', t), b); };
+  sheet([h('h3.mt', 'Kestirme kurulumu'), h('p.mp', 'iPhone pili uygulamalara göstermiyor, ama Kestirmeler görebiliyor. Kestirme önce pili gönderir, sonra Kitaplık’ı açar.'), h('ol.adim',
+    h('li', h('b', 'Pil Düzeyi'), ' öğesini al'), h('li', h('b', 'Metin'), ': bunu yapıştır, en sona ', h('b', 'Pil Düzeyi'), ' değişkenini ekle', box(`${URL0}/pil/${key}/`)), h('li', h('b', 'URL’nin İçeriğini Al'), ': ', h('b', 'Metin')), h('li', h('b', 'URL’leri Aç'), ': bunu yapıştır', box(`webapp://${location.host}${location.pathname}`))),
+    h('p.hint', 'Bu adres yalnız pil yüzdesi yazabilir; kitaplarını ve notlarını göremez.')], { cls: 'tall' });
+}

@@ -12,6 +12,7 @@ import { pictureGrid } from './gallery.js';
 import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
 import { cloudSettings, nudge } from './bulut.js';
+import { batteryButton } from './pil.js';
 import { lower } from './text.js';
 import { COLORS } from './reader.js';
 
@@ -82,7 +83,7 @@ export class Library {
   // ---- ana sayfa
   home() {
     const now = this.recent(), last = now[0], isApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad/.test(navigator.userAgent);
-    const out = [this.head('Ana Sayfa', this.ring(), ibtn('gear', 'Ayarlar', () => this.settings(), 'rnd glass'))];
+    const out = [this.head('Ana Sayfa', batteryButton(), this.ring(), ibtn('gear', 'Ayarlar', () => this.settings(), 'rnd glass'))];
     const hi = winter() && greeting(); if (hi) out.push(h('p.selam', hi));
     if (ios && !isApp) out.push(h('div.card.inst', h('b', 'Önce ana ekrana ekle'), h('p', 'Safari’de Paylaş simgesine, sonra “Ana Ekrana Ekle”ye dokun. Kitaplarını oradan açtığın uygulamaya yükle: Safari’de eklediklerin oraya geçmez.')));
     if (!this.books.length) return [...out, this.empty()];

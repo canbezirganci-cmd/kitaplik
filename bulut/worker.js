@@ -1,6 +1,6 @@
 // Kitaplık'ın bulut yedeği (Cloudflare Worker + özel R2 deposu). Tek kişiliktir.
 // Bağlar: DEPO (R2), KOD (kurulum kodunun SHA-256'sı, gizli), HIZ (istek sınırı), KOKEN (izinli site), SINIR (bayt).
-// Depo: sahip.json · veri/son.json (kitap listesi, notlar, ayarlar) · veri/gun/GG.json (30 günlük geçmiş) · dosya/<id> · kapak/<id>
+// Depo: sahip.json · pil/anahtar.json ve pil/son.json (Kestirmeler'in bıraktığı pil yüzdesi) · veri/son.json (kitap listesi, notlar, ayarlar) · veri/gun/GG.json (30 günlük geçmiş) · dosya/<id> · kapak/<id>
 const ID = /^\/(dosya|kapak)\/([0-9a-z-]{4,64})$/;
 const hash = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const hex = u => [...u].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -15,6 +15,8 @@ async function list(env, prefix) {
 async function handle(req, env) {
   const url = new URL(req.url), p = url.pathname, m = req.method, q = url.searchParams, J = (o, status = 200) => Response.json(o, { status }), no = (hata, status) => J({ hata }, status);
   if (!(await env.HIZ.limit({ key: req.headers.get('cf-connecting-ip') || '-' })).success) return no('yavas', 429);
+  const bat = /^\/pil\/([0-9a-f]{32})\/([^/]{1,20})$/.exec(p); // Kestirmeler: bu anahtar yalnız pil yazabilir
+  if (bat && m === 'GET') { const k = await env.DEPO.get('pil/anahtar.json').then(o => o?.json()); if (!k || !await same(hex(await hash(bat[1])), k.h)) return no('yetki', 401); const v = Math.round(parseFloat(bat[2].replace(/%25|%(?!\d)/g, '').replace(',', '.'))); if (!(v >= 0 && v <= 100)) return no('istek', 400); await env.DEPO.put('pil/son.json', JSON.stringify({ p: v, at: Date.now() })); return J({ pil: v }); }
   const owner = await env.DEPO.get('sahip.json').then(o => o?.json());
 
   if (p === '/durum' && m === 'GET') return J({ kurulu: !!owner });
@@ -26,6 +28,8 @@ async function handle(req, env) {
   }
   const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!owner || !key || !await same(hex(await hash(key)), owner.h)) return no('yetki', 401);
 
+  if (p === '/pil' && m === 'GET') { const o = await env.DEPO.get('pil/son.json').then(o => o?.json()); return J(o ? { ...o, yas: Date.now() - o.at } : {}); }
+  if (p === '/pil' && m === 'POST') { const a = hex(crypto.getRandomValues(new Uint8Array(16))); await env.DEPO.put('pil/anahtar.json', JSON.stringify({ h: hex(await hash(a)) })); return J({ anahtar: a }); }
   if (p === '/liste' && m === 'GET') { const [d, k, v] = await Promise.all([list(env, 'dosya/'), list(env, 'kapak/'), env.DEPO.head('veri/son.json')]); return J({ dosya: d.out, kapak: k.out, toplam: d.total + k.total, sinir: +env.SINIR, veri: v && { etag: v.etag, ...v.customMetadata } }); }
   if (p === '/veri' && m === 'GET') { const o = await env.DEPO.get('veri/son.json'); return o ? new Response(o.body, { headers: { 'content-type': 'application/json', 'x-surum': o.etag } }) : no('yok', 404); }
   if (p === '/veri' && m === 'PUT') { // x-onceki: telefonun bildiği son sürüm. Arada başkası yazdıysa ezilmez.

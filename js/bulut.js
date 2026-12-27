@@ -7,7 +7,7 @@ import { S, applyLight } from './settings.js';
 import { toggle } from './panel.js';
 import { merge } from './backup.js';
 
-const URL0 = 'https://kitaplik-yedek.canbezirganci.workers.dev', PART = 16 * 1048576, DAY = 864e5;
+export const URL0 = 'https://kitaplik-yedek.canbezirganci.workers.dev', PART = 16 * 1048576, DAY = 864e5;
 const SAY = { net: 'İnternete ulaşılamadı. Bağlantını kontrol edip tekrar dene.', yetki: 'Şifre doğru değil.', kod: 'Kurulum kodu doğru değil.', kurulu: 'Bu yedek zaten kurulmuş. Şifrenle bağlan.', dolu: 'Yedek için ayrılan yer doldu.', buyuk: 'Notların tek seferde gönderilemeyecek kadar büyük.', yavas: 'Çok sık denendi, bir dakika sonra tekrar dene.', cakisma: 'Bulutta başka bir telefondan gelen daha yeni bir yedek var.', sunucu: 'Bulutta geçici bir sorun var, biraz sonra tekrar dene.' };
 class BulutError extends Error { constructor(k) { super(SAY[k] || SAY.sunucu); this.kind = k; } }
 
@@ -70,6 +70,9 @@ async function pull(onP) {
 }
 
 // ---- kendiliğinden yedek: kitaplıkta boş bir anda, en sık iki dakikada bir
+// Okuma pili için: bağlıysa pil anahtarını verir (yoksa üretir)
+export const api = (...a) => call(...a);
+export const linked = async () => await load() && { pil: st.pil, batteryKey: async () => { if (!st.pil) { st.pil = (await json('/pil', { method: 'POST' })).anahtar; await store(); } return st.pil; } };
 export let nudge = () => {}; // kitap eklenince çağrılır
 export function autoSync(lib) {
   // Yarım kalan ya da internet yüzünden olmayan yedek iki dakikayı beklemez, birkaç saniye içinde sürer

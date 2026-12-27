@@ -18,6 +18,7 @@ import { pictureGrid } from './gallery.js';
 import { finishCard } from './covers.js';
 import { shareFile } from './backup.js';
 import { applyPaper, Tilt } from './paper.js';
+import { addRead, minutes, about } from './pil.js';
 import { termRegex, passage, defScore } from './terms.js';
 import { makeRange, offsetOf, indexText, lineRects, plain, tidy, lower } from './text.js';
 
@@ -206,22 +207,23 @@ export class Reader {
   foot(ft, c, k, left) {
     const d = this.doc, len = d.ch[c].len, o = k * len, cpm = S.cpm || 1150, m = n => dur(n / cpm); let t = '';
     const pages = this.book.type === 'pdf' ? null : Math.max(1, Math.ceil(d.total / 1300));
-    switch (S.foot % 6) {
+    switch (S.foot % 7) {
       case 0: t = left == null ? `Bölümün bitmesine ${m(len - o)}` : left ? `Bölümde ${left} sayfa kaldı` : 'Bölümün son sayfası'; break;
       case 1: t = `Bölümün bitmesine ${m(len - o)}`; break;
       case 2: t = `Kitabın bitmesine ${m(d.total - d.cum[c] - o)}`; break;
       case 3: t = pages ? `Sayfa ${Math.min(pages, Math.floor((d.cum[c] + o) / 1300) + 1)} / ${pages}` : `PDF sayfası ${Math.min(this.pages.n, Math.round(d.ch[c].pg + k * ((d.ch[c + 1]?.pg ?? this.pages.n) - d.ch[c].pg)) + 1)} / ${this.pages.n}`; break;
       case 4: t = this.chapTitle({ c, o: o + 1 }) || this.book.title; break;
+      case 6: { const x = minutes(); t = x == null ? '' : `Pil yaklaşık ${about(x)} yeter`; break; }
     }
-    ft.firstChild.textContent = t; ft.lastChild.textContent = S.foot % 6 === 5 ? '' : pct(this.pctOf(c, o));
+    ft.firstChild.textContent = t; ft.lastChild.textContent = S.foot % 7 === 5 ? '' : pct(this.pctOf(c, o));
   }
-  footPage(ft, pg) { ft.firstChild.textContent = S.foot % 6 === 5 ? '' : S.foot % 6 === 4 ? this.chapTitle({ pg }) || this.book.title : `${pg + 1} / ${this.pages.n}`; ft.lastChild.textContent = S.foot % 6 === 5 ? '' : pct((pg + 1) / this.pages.n); }
-  cycleFoot() { S.foot = (S.foot + 1) % 6; save(); if (this.view.L) this.view.L.forEach(l => l.at && this.decorate(l)); else this.view.settle(false); }
+  footPage(ft, pg) { ft.firstChild.textContent = S.foot % 7 === 5 ? '' : S.foot % 7 === 4 ? this.chapTitle({ pg }) || this.book.title : `${pg + 1} / ${this.pages.n}`; ft.lastChild.textContent = S.foot % 7 === 5 ? '' : pct((pg + 1) / this.pages.n); }
+  cycleFoot() { S.foot = (S.foot + 1) % 7; if (S.foot === 6 && minutes() == null) S.foot = 0; save(); if (this.view.L) this.view.L.forEach(l => l.at && this.decorate(l)); else this.view.settle(false); }
 
   // ================= süre ve hız
   track(was, at) {
     const now = Date.now(), dt = this.last ? now - this.last : 0; this.last = now; if (dt < 1200) return;
-    const t = Math.min(dt, 180000), b = this.book; b.time = (b.time || 0) + t; b.read = now;
+    const t = Math.min(dt, 180000), b = this.book; b.time = (b.time || 0) + t; b.read = now; addRead(t);
     db.get('kv', 'stats').then(s => { s ||= {}; s[today()] = (s[today()] || 0) + t; return db.put('kv', s, 'stats'); }).catch(() => {});
     if (at.c != null && was?.c != null && dt > 4000 && dt < 180000) { const n = this.doc.cum[at.c] + at.o - this.doc.cum[was.c] - was.o; if (n > 150 && n < 4000) { const v = clamp(n / (dt / 60000), 300, 3500); S.cpm = Math.round((S.cpm || 1150) * .92 + v * .08); save(); } }
   }
