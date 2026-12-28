@@ -43,7 +43,7 @@ export class Reader {
     this.range.addEventListener('change', () => { this.tip.classList.remove('on'); this.goto(this.fromPct(this.range.value / 1000)); });
     this.pick = new Picker(this); this.gestures();
     document.addEventListener('selectionchange', () => { if (!this.book || this.isPage()) return; clearTimeout(this.selT); this.selT = setTimeout(() => this.onSelect(), 220); });
-    document.addEventListener('visibilitychange', () => { if (!this.book) return; if (document.hidden) { this.persist(); this.last = 0; } else { this.last = Date.now(); this.wake(); } });
+    document.addEventListener('visibilitychange', () => { if (!this.book) return; if (document.hidden) { this.track(null, {}); this.persist(); this.last = 0; } else { this.last = Date.now(); this.wake(); } });
     addEventListener('pagehide', () => this.book && this.persist());
     document.addEventListener('keydown', e => { if (!this.book || topSheet() || e.target.closest('input,textarea')) return; if (['ArrowRight', 'PageDown', ' '].includes(e.key)) this.turn(1); else if (['ArrowLeft', 'PageUp'].includes(e.key)) this.turn(-1); else if (e.key === 'Escape') this.close(); });
     new ResizeObserver(() => { if (!this.book || !this.view) return; const k = this.stage.clientWidth + 'x' + this.stage.clientHeight; if (k !== this.dim) { this.dim = k; clearTimeout(this.rz); this.rz = setTimeout(() => this.relayout(), 120); } }).observe(this.stage);
@@ -121,7 +121,7 @@ export class Reader {
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
-  close() { if (!this.book || this.closing) return; this.persist(); closeSheets(); this.idle(); const b = this.book, l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); this.onClose(b, l); }
+  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ this.persist(); closeSheets(); this.idle(); const b = this.book, l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); this.onClose(b, l); }
   teardown() {
     clearTimeout(this.closing); this.closing = 0; this.tilt.stop(); this.tiltAsked = false; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
