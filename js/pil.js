@@ -6,7 +6,7 @@ import { toggle } from './panel.js';
 import { api, linked, URL0 } from './bulut.js';
 
 // ---- durum: p yüzde, at ne zaman, r o andan beri okunan süre (ms), a öğrenme başlangıcı, D/H öğrenilen düşüş ve saat
-const HR = 3.6e6, FIRST = 20, FIRSTH = .75, SURE = 1.5, AWAY = .5, SHORT = .13; // ilk tahmin: eskimiş bir pil için saatte %20, üç çeyrek saatlik ağırlıkla; SURE saat okunana dek aralık yazılır; SHORT (8 dk) altındaki okumadan öğrenilmez, sorulmaz
+const HR = 3.6e6, FIRST = 20, FIRSTH = .75, SURE = 1.5, AWAY = .5, SHORT = .08; // ilk tahmin: eskimiş bir pil için saatte %20, üç çeyrek saatlik ağırlıkla; SURE saat okunana dek aralık yazılır; SHORT (5 dk) altındaki okumadan öğrenilmez, sorulmaz
 let P; try { P = JSON.parse(localStorage.getItem('okuma-pili')); } catch { /* boş */ } P ||= { D: 0, H: 0 };
 const keep = () => { try { localStorage.setItem('okuma-pili', JSON.stringify(P)); } catch { /* dolu */ } };
 export const rate = () => clamp((FIRST * FIRSTH + P.D) / (FIRSTH + P.H), 2, 60);
@@ -19,16 +19,17 @@ const known = () => P.H >= SURE;
 export const span = (m, y = 'yaklaşık ') => { if (known()) return y + about(m); const a = about(m * .72), b = about(m * 1.12); return a === b || m < 8 ? y + b : /dk$/.test(a) && /^\d+ dk$/.test(b) ? `${a.replace(' dk', '')}–${b}` : `${a} – ${b}`; };
 export function setLevel(p, src, at = Date.now()) {
   const n = { p, at, r: 0 }, a = P.a, guess = level(at); P.warned = false;
-  if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= SHORT) { if (read / wall > .6 && drop / read < 60) { if (guess != null) P.err = [...(P.err || []), Math.abs(guess - p)].slice(-3); P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
+  if (a && P.p != null) { const read = a.r / HR, wall = (at - a.at) / HR, drop = a.p - p; if (drop < 0) P.a = n; else if (read >= SHORT) { if (read / wall > .6 && drop / read < 60) { if (guess != null && read >= .2) P.err = [...(P.err || []), Math.abs(guess - p)].slice(-3); P.D += drop; P.H += read; if (P.H > 15) { P.D *= 15 / P.H; P.H = 15; } } P.a = n; } else if (wall - read > .3) P.a = n; } else P.a = n; // şarj olduysa ya da arada başka iş yapıldıysa o aralık sayılmaz
   Object.assign(P, { p, at, r: 0, src }); P.a = { ...P.a }; keep(); paintButton();
 }
 // ---- kitaptan çıkınca sor: yalnız cevap bir şey öğretecekse (son bilgiden beri çoğunlukla okunduysa). Üç cevap üst üste
 // tutunca öğrenilmiş sayılır ve sormaz; pil zamanla eskidiği için iki haftada bir yoklar.
 const DAY = 864e5, learned = () => (P.H >= 3 && P.err?.length >= 3 && P.err.reduce((a, b) => a + b, 0) / 3 <= 3) || P.H >= 10;
-function worth() { const now = Date.now(), l = level(), since = now - (P.asked || 0); if (live || !S.pilSor || since < (learned() ? 14 * DAY : 9e5)) return false; const a = P.a, read = a ? a.r / HR : 0; if (l == null) return since > DAY && (read >= SHORT || !a); return read >= SHORT && read / ((now - a.at) / HR) > .6; }
+function worth() { const now = Date.now(), l = level(), since = now - (P.asked || 0); const day = new Date().toDateString(); if (P.day !== day) { P.day = day; P.asks = 0; } if (P.asks >= 5) return false; // kısa okumalarda bunaltmasın
+  if (live || !S.pilSor || since < (learned() ? 14 * DAY : 9e5)) return false; const a = P.a, read = a ? a.r / HR : 0; if (l == null) return since > DAY && (read >= SHORT || !a); return read >= SHORT && read / ((now - a.at) / HR) > .6; }
 export function askAfterReading() {
   setTimeout(() => {
-    if (document.hidden || topSheet() || $('#layers').childElementCount || $('#reader').classList.contains('on') || !worth()) return; P.asked = Date.now(); keep();
+    if (document.hidden || topSheet() || $('#layers').childElementCount || $('#reader').classList.contains('on') || !worth()) return; P.asked = Date.now(); P.asks++; keep();
     const l = level(), g = l == null ? null : Math.round(l), num = h('output'), ok = h('button.btn.pri', { type: 'button' }); let v = g ?? P.p ?? 50, t;
     const show = () => { num.textContent = '%' + v; num.style.setProperty('--p', v / 100); ok.textContent = v === g ? 'Doğru' : 'Kaydet'; }, step = d => { v = clamp(v + d, 0, 100); show(); };
     const hold = d => { const stop = () => { clearTimeout(t); clearInterval(t); }; return h('button.ib.rnd', { type: 'button', 'aria-label': d < 0 ? 'Azalt' : 'Artır', onpointerdown: () => { stop(); t = setTimeout(() => { t = setInterval(() => step(d), 70); }, 380); }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onclick: () => step(d) }, h('span', d < 0 ? '−' : '+')); };
