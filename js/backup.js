@@ -19,7 +19,7 @@ export async function restore(buf, onP) {
 }
 // Yedeği telefondakiyle birleştirir (zip ve bulut ortak kullanır). src: file(kitap) → ArrayBuffer, cover(id) → bayt
 // ikinci cihazla birleşirken (o.keep): telefondaki not ve ayarlar kalır, burada silinenler (o.gone) geri gelmez
-export const when = b => Math.max(b.opened || 0, b.read || 0), edited = n => n.ed || n.at || 0;
+export const when = b => Math.max(b.opened || 0, b.read || 0, b.ch || 0), edited = n => n.ed || n.at || 0;
 export async function merge(d, src, onP, o = {}) {
   const gone = new Set(o.gone); let fresh = 0;
   const have = new Map((await db.all('books')).map(b => [b.id, b])); let n = 0;
