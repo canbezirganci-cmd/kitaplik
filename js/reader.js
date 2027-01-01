@@ -21,6 +21,8 @@ import { applyPaper, Tilt } from './paper.js';
 import { addRead, minutes, span } from './pil.js';
 import { termRegex, passage, defScore } from './terms.js';
 import { makeRange, offsetOf, indexText, lineRects, plain, tidy, lower } from './text.js';
+import { recordTime, openMap } from './harita.js';
+import { startSession, end as endSession } from './seans.js';
 
 export const COLORS = { sari: '#ffd23f', yesil: '#6fd08c', mavi: '#6db3ff', pembe: '#ff8fb1' };
 
@@ -31,7 +33,7 @@ export class Reader {
     this.title = h('b'); this.btnBm = ibtn('mark', 'Yer imi', () => this.toggleBookmark());
     this.top = h('div.rtop',
       h('div.pill.glass', ibtn('back', 'Kitaplığa dön', () => this.close()), ibtn('list', 'İçindekiler', () => this.openToc())),
-      h('div.pill.glass', ibtn('sun', 'Işık', () => settingsPanel(this, 'isik')), ibtn('aa', 'Görünüm', () => settingsPanel(this)), ibtn('search', 'Ara', () => this.openSearch()), this.btnBm));
+      h('div.pill.glass', ibtn('sun', 'Işık', () => settingsPanel(this, 'isik')), ibtn('aa', 'Görünüm', () => settingsPanel(this)), ibtn('search', 'Ara', () => this.openSearch()), this.btnBm, ibtn('clock', 'Okuma seansı', () => startSession(this))));
     this.range = h('input', { type: 'range', min: '0', max: '1000', step: '1', 'aria-label': 'Kitapta ilerle' }); this.tip = h('div.tip.glass');
     this.bot = h('div.rbot', this.tip, h('div.scrub.glass', this.where = h('div.yer', h('b'), h('span')), liquidRange(this.range)), h('button.orb.glass', { type: 'button', 'aria-label': 'Asistan', onclick: () => { this.chrome(false); openAssistant(this); } }, h('div.orbin'), icon('ai')));
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
@@ -50,6 +52,7 @@ export class Reader {
     new ResizeObserver(() => { if (!this.book || !this.view) return; const k = this.stage.clientWidth + 'x' + this.stage.clientHeight; if (k !== this.dim) { this.dim = k; clearTimeout(this.rz); this.rz = setTimeout(() => this.relayout(), 120); } }).observe(this.stage);
   }
   isPage() { return this.book?.type === 'pdf' && this.book.mode !== 'text'; }
+  showMap() { if (this.book) openMap(window.kitaplik?.lib, this.book, loc => this.goto(loc)); }
 
   // ================= aç / kapat
   // loc: nottan ya da alıntıdan gelindi. Orası yalnız göz atmadır, kaldığın yer değişmez (peek)
@@ -59,7 +62,7 @@ export class Reader {
       if (book.type === 'pdf' && !book.mode) { if (book.info.scan) book.mode = 'page'; else { const m = await this.askMode(); if (!m) return; book.mode = m; } }
       const from = shelfCover(book.id); fl = takeOff(from ? from.cloneNode(true) : this.makeCover(book), from); bt = setTimeout(() => busy('Açılıyor…'), 900);
       const buf = await db.get('files', book.id); if (!buf) throw new Error('Kitap dosyası bulunamadı');
-      this.book = book; this.notes = await db.notesOf(book.id); this.backs = [];
+      this.book = book; this.notes = await db.notesOf(book.id); this.backs = []; this.lastPct = null;
       if (book.type === 'epub') this.doc = new EpubDoc(buf, book.info);
       else { this.pages = new PdfPages(await openPdf(buf)); this.pdfToc = await this.pages.toc(); await this.pages.analyze(); if (book.mode === 'text') await this.prepText(); }
       if (loc && !this.isPage()) { const n = this.notes.find(x => x.id === loc.id); if (n) loc = { c: n.c, o: n.s }; this.peek = { ...this.spot(), ...keep }; book.pos = { c: loc.c, o: loc.o }; }
@@ -124,7 +127,7 @@ export class Reader {
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
-  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ this.persist(); closeSheets(); this.idle(); const b = this.book, p = this.peek, now = this.spot(), l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); if (p) { Object.assign(b, p); this.peek = null; this.showPeek(); } this.onClose(b, l, p && !b.done && Math.abs(now.pct - p.pct) > .002 && now); }
+  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ endSession(true); this.persist(); closeSheets(); this.idle(); const b = this.book, p = this.peek, now = this.spot(), l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); if (p) { Object.assign(b, p); this.peek = null; this.showPeek(); } this.onClose(b, l, p && !b.done && Math.abs(now.pct - p.pct) > .002 && now); }
   teardown() {
     clearTimeout(this.closing); this.closing = 0; this.tilt.stop(); this.tiltAsked = false; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
@@ -247,6 +250,9 @@ export class Reader {
     const t = Math.min(dt, 180000), b = this.book; b.time = (b.time || 0) + t; b.read = now; addRead(t);
     db.get('kv', 'stats').then(s => { s ||= {}; s[today()] = (s[today()] || 0) + t; return db.put('kv', s, 'stats'); }).catch(() => {});
     if (at.c != null && was?.c != null && dt > 4000 && dt < 180000) { const n = this.doc.cum[at.c] + at.o - this.doc.cum[was.c] - was.o; if (n > 150 && n < 4000) { const v = clamp(n / (dt / 60000), 300, 3500); S.cpm = Math.round((S.cpm || 1150) * .92 + v * .08); save(); } }
+    const p1 = was && (was.pg != null ? (was.pg + 1) / this.pages.n : was.c != null ? this.pctOf(was.c, was.o) : null);
+    if (p1 != null) recordTime(b, t, this.lastPct ?? p1, p1);
+    this.lastPct = p1;
   }
   async wake() {
     clearTimeout(this.wt); if (!S.awake || document.hidden) return;

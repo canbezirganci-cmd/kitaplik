@@ -30,6 +30,8 @@ node tools/build.mjs
 - `js/assistant.js` asistan paneli, `js/ai.js` DeepSeek bağlantısı, `js/bookctx.js` gönderilen kitap parçaları. API anahtarı koda yazılmaz, kullanıcı uygulamada girer ve yalnız cihazda durur
 - `js/gallery.js` resim ızgarası, `js/figrefs.js` “Şekil 3.2” bağlantıları, `js/wiki.js` Vikipedi (yalnız istenince, yalnız seçilen kelime gönderilir)
 - `js/viewer.js` resim büyütücü ve sabit resim, `js/terms.js` “Bu neydi?” araması
+- `js/harita.js` okuma haritası: bölüm bölüm vakit yoğunluğu, altı çizililer, son seanslar; veri kitap kaydında (`hm`, `se`) durur ve yedeğe girer
+- `js/seans.js` okuma seansı: süreli odak, 20 dakikada bir göz molası, seans sonunda özet
 - `js/pager.js` sayfa geçişleri, `js/views.js` sayfalama
 - `js/reader.js` okuma ekranı, `js/library.js` kitaplık, `js/settings.js` tema ve ışık
 

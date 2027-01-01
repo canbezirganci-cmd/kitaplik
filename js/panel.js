@@ -57,5 +57,6 @@ export function settingsPanel(R, start) {
   };
   const cur = start || (page ? 'isik' : 'yazi'), body = h('div.tabbody');
   const draw = k => { body.replaceChildren(...tabs[k][1]().flat().filter(Boolean)); const on = $('.fonts .on', body); if (on) on.parentElement.scrollLeft = on.offsetLeft - 120; };
-  const s = sheet([liquidSeg(Object.entries(tabs).map(([k, v]) => [k, v[0]]), cur, k => s.morph(() => draw(k))), body], { dim: false, cls: 'live' }); draw(cur);
+  const s = sheet([liquidSeg(Object.entries(tabs).map(([k, v]) => [k, v[0]]), cur, k => s.morph(() => draw(k))), body,
+    h('div.hmapbtn', h('button.btn.wide', { type: 'button', onclick: () => { s.close(); R.showMap?.(); } }, 'Bu kitabın okuma haritası'))], { dim: false, cls: 'live' }); draw(cur);
 }

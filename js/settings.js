@@ -2,7 +2,7 @@ import { $, clamp } from './util.js';
 export const DEF = {
   theme: 'krem', font: 'literata', size: 19, weight: 400, lh: 1.55, mx: 26, align: 'justify', hyph: true,
   turn: 'slide', warm: 0.15, dim: 0, auto: false, from: '20:00', to: '07:00', edge: true, awake: true,
-  goal: 20, yil: 12, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent', kis: null, pilUyar: true, pilSor: true, kisTema: 'kar',
+  goal: 20, yil: 12, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent', kis: null, pilUyar: true, pilSor: true, kisTema: 'kar', seansGoz: true,
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ayar') || '{}'); } catch { /* varsayılanlar */ }

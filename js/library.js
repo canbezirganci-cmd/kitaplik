@@ -17,6 +17,7 @@ import { batteryButton } from './pil.js';
 import { yearCard, lastYear } from './yil.js';
 import { lower, tidy } from './text.js';
 import { COLORS } from './reader.js';
+import { openMap } from './harita.js';
 
 const HUES = ['#7a3b2e', '#24506b', '#37593f', '#5b3f73', '#7d5a1e', '#2f3f7a', '#6d2f4d'];
 const urls = new Map();
@@ -149,6 +150,7 @@ export class Library {
   bookMenu(b) {
     menu(b.title, [
       { icon: 'edit', label: 'Adını ve kapağını düzenle', run: () => this.edit(b) },
+      { icon: 'rows', label: 'Okuma haritası', sub: 'Bölüm bölüm vakit, notlar ve seanslar', run: () => openMap(this, b) },
       b.done ? { icon: 'undo', label: 'Bitmedi olarak işaretle', run: () => this.upd(b, { done: 0 }) } : { icon: 'check', label: 'Bitti olarak işaretle', run: () => this.upd(b, { done: Date.now(), opened: b.opened || Date.now() }) },
       b.done && { icon: 'image', label: 'Bitirme kartı', run: () => this.card(b) },
       b.drop ? { icon: 'undo', label: 'Rafa geri al', run: () => this.undrop(b) } : { icon: 'down', label: 'Bıraktım', sub: 'Gözümün önünden kalksın, silinmesin', run: () => this.drop(b) },
