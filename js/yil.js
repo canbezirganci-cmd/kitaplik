@@ -1,6 +1,7 @@
 // Okuma yılı: yıllık kitap hedefi, aylara göre okuma ve paylaşılabilen yıl özeti. Ayrı veri tutmaz, bitiş tarihleri ile günlük sürelerden hesaplar.
 import { h, icon, sheet, toast, busy, dur } from './util.js';
 import { S } from './settings.js';
+import { cam } from './liquid.js';
 import { slider } from './panel.js';
 import { shareFile } from './backup.js';
 import { yearImage } from './covers.js';
@@ -28,12 +29,12 @@ function shelf(L, goal) { // en çok 12 yer: bitenlerin kapakları, kalanı boş
 }
 export function yearCard(lib) {
   const d = data(lib, yr(Date.now())), n = d.done.length;
-  return h('button.card.yilk', { type: 'button', 'aria-label': `${d.Y} okuma yılın, ${S.yil} kitaptan ${n} tanesi bitti`, onclick: () => open(lib, d.Y) }, h('div', h('b', `${d.Y} okuma yılın`), h('span', h('strong', String(n)), ' / ' + S.yil)), shelf(d.done, S.yil), h('p', pace(n, S.yil)));
+  return h('button.card.sivi.yilk', { type: 'button', 'aria-label': `${d.Y} okuma yılın, ${S.yil} kitaptan ${n} tanesi bitti`, onclick: () => open(lib, d.Y) }, h('div', h('b', `${d.Y} okuma yılın`), h('span', h('strong', String(n)), ' / ' + S.yil)), shelf(d.done, S.yil), h('p', pace(n, S.yil)), cam());
 }
 // Ocak boyunca geçen yılın özeti ana sayfada
 export function lastYear(lib) {
   const now = new Date(), d = data(lib, now.getFullYear() - 1); if (now.getMonth() || !any(d)) return null;
-  return h('button.birak.gecen', { type: 'button', onclick: () => open(lib, d.Y) }, h('span', h('b', `${d.Y} özetin hazır`), h('small', [d.done.length && d.done.length + ' kitap', d.min >= 1 && dur(d.min)].filter(Boolean).join(', '))), icon('next'));
+  return h('button.birak.sivi.gecen', { type: 'button', onclick: () => open(lib, d.Y) }, h('span', h('b', `${d.Y} özetin hazır`), h('small', [d.done.length && d.done.length + ' kitap', d.min >= 1 && dur(d.min)].filter(Boolean).join(', '))), icon('next'), cam());
 }
 function open(lib, Y) {
   const d = data(lib, Y), cur = Y === yr(Date.now()), max = Math.max(1, ...d.M), note = h('p.mp'), box = h('div'), prev = cur && data(lib, Y - 1);

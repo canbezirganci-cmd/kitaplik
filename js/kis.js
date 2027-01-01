@@ -43,7 +43,7 @@ export class Winter {
     this.lib = lib; this.root = lib.root; this.P = []; this.raf = 0; this.last = 0; this.touched = performance.now(); this.wiped = -1e9; this.lull = 1; this.kick = this.kick.bind(this); this.tick = this.tick.bind(this);
     // Kitap, panel ve kapak uçuşu sırasında dur
     const mo = new MutationObserver(() => this.wake()); mo.observe($('#layers'), { childList: true }); mo.observe($('#reader'), { attributes: true, attributeFilter: ['class'] }); document.addEventListener('visibilitychange', () => this.wake());
-    addEventListener('pointerdown', this.kick, { passive: true, capture: true }); let y = 0; lib.view.addEventListener('scroll', () => { const t = lib.view.scrollTop, d = clamp(t - y, -60, 60); y = t; if (!this.on) return; this.root.classList.toggle('kaydi', t > 60); this.kick(); this.air?.scroll?.(d); }, { passive: true });
+    addEventListener('pointerdown', this.kick, { passive: true, capture: true }); let y = 0; lib.view.addEventListener('scroll', () => { const t = lib.view.scrollTop, d = clamp(t - y, -60, 60); y = t; if (!this.on) return; this.slide(); this.root.classList.toggle('kaydi', t > 60); this.kick(); this.air?.scroll?.(d); }, { passive: true });
     this.show = new Fireworks(this.root); this.show.onstart = () => { if (this.real) try { localStorage.setItem('yilbasi', this.show.year); } catch { /* dolu */ } this.lib.draw?.(true); }; this.bindWipe(); new ResizeObserver(() => this.on && this.build()).observe(this.root); this.apply();
   }
   apply() { // ayar değişince, gün dönünce ve açılışta
@@ -64,8 +64,26 @@ export class Winter {
     const up = 96, low = Math.min(26, H - D.offsetTop - D.offsetHeight), box = [...D.children].map(e => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight, r: Math.min(32, e.offsetHeight / 2) })), x0 = Math.min(...box.map(b => b.x)) - 6, x1 = Math.max(...box.map(b => b.x + b.w)) + 6; this.up = up; this.ox = x0; this.oy = D.offsetTop - 22; this.box = box.map(b => ({ ...b, x: b.x - x0, y: b.y + 22 }));
     this.surf = this.t.surface(x1 - x0, D.offsetHeight + 22 + Math.max(4, low), q, this.box);
     this.bh = Math.min(H - D.offsetTop + up, up + D.offsetHeight + 60); this.bar.width = W * q; this.bar.height = this.bh * q; Object.assign(this.bar.style, { width: W + 'px', height: this.bh + 'px', top: D.offsetTop - up + 'px' });
-    this.air = still.matches ? null : this.t.live(this, info); if (still.matches || this.grown) { this.surf.full(); this.drawBar(); } this.kick();
+    this.frost(); this.air = still.matches ? null : this.t.live(this, info); if (still.matches || this.grown) { this.surf.full(); this.drawBar(); } this.kick();
   }
+  // Kartların camı: manzaranın bulanık kopyası bir kez hazırlanır, kart kaydıkça ters yöne kayar. Kar her kare
+  // oynadığından backdrop-filter sürekli yeniden hesaplanır ve telefonu ısıtırdı; bu duruyorken hiçbir şey harcamaz
+  async frost() {
+    const src = this.back.firstChild, id = this.size + this.id, mk = async (k, r, sat, br) => {
+      const w = Math.round(this.W * k), h0 = Math.round(this.root.clientHeight * k); let a = src; // yarıya bölerek küçült: pürüz kalmasın
+      while (a.width > w * 2.2) { const b = canvas(a.width / 2, a.height / 2); b.getContext('2d').drawImage(a, 0, 0, b.width, b.height); a = b; }
+      const c = canvas(w, h0), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0, w, h0); const im = x.getImageData(0, 0, w, h0); let d = Float32Array.from(im.data);
+      for (let p = 0; p < 6; p++) { const o = new Float32Array(d.length), sx = p & 1 ? 0 : 1, sy = 1 - sx; for (let y = 0; y < h0; y++) for (let i = 0; i < w; i++) for (let q = 0; q < 3; q++) { let t = 0; for (let n = -r; n <= r; n++) t += d[(clamp(y + n * sy, 0, h0 - 1) * w + clamp(i + n * sx, 0, w - 1)) * 4 + q]; o[(y * w + i) * 4 + q] = t / (2 * r + 1); } d = o; }
+      for (let i = 0; i < d.length; i += 4) { const l = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; for (let q = 0; q < 3; q++) im.data[i + q] = (l + (d[i + q] - l) * sat) * br; im.data[i + 3] = 255; } x.putImageData(im, 0, 0); return blobUrl(c);
+    };
+    const U = [await mk(1 / 6, 2, 1.55, 1.2), await mk(1 / 3, 1, 1.7, 1.55)]; if (id !== this.size + this.id) return U.forEach(u => URL.revokeObjectURL(u)); this.cam?.forEach(u => URL.revokeObjectURL(u)); this.cam = U; this.glaze();
+  }
+  glaze() { // ekrandaki camları bul ve yerleştir
+    this.G = []; if (!this.on || !this.cam) return; const V = this.lib.view, W = this.W, H = this.root.clientHeight;
+    for (const c of V.querySelectorAll('.cam')) { let x = 0, y = 0; for (let e = c.parentElement; e && e !== V; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } const w = c.parentElement.offsetWidth, hh = c.parentElement.offsetHeight, I = c.querySelectorAll('img'); I.forEach((m, i) => { if (m.src !== this.cam[i]) m.src = this.cam[i]; m.style.width = W + 'px'; m.style.height = H + 'px'; m.style.transformOrigin = `${x + w / 2}px 0`; }); this.G.push({ I, x, y, hh }); }
+    this.slide();
+  }
+  slide() { const t = this.lib.view.scrollTop, H = this.root.clientHeight; for (const g of this.G || []) { const y = g.y - t; if (y > H + 80 || y + g.hh < -80) continue; g.I[0].style.transform = `translate3d(${-g.x}px,${-y}px,0)`; g.I[1].style.transform = `translate3d(${-g.x}px,${-y - 14}px,0) scale(1.09,1)`; } }
   // Kitap kapaklarının ve kartların üstündeki sabit kar
   async caps() { if (this.capped) return; this.capped = true; const L = [[132, 9, 11, 5], [132, 8, 9, 83], [132, 10, 12, 140], [350, 8, 9, 33]]; for (const [i, [w, cap, drape, seed]] of L.entries()) { const s = new Snow(w, 40, 2); s.pile({ x: 0, y: 14, w, h: 26, r: i === 3 ? 20 : 6 }, { cap: cap * .8, drape: drape * .8, frost: 0, thick: 5, seed }); s.full(); this.root.style.setProperty('--kar' + i, `url(${await blobUrl(s.c)})`); } }
 
