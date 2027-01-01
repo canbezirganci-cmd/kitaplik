@@ -30,7 +30,7 @@ h1,h2,h3,h4,p{margin:0}
 .rnd{width:44px;height:44px}
 
 /* ---- kitaplık */
-#lib{position:absolute;inset:0}
+#lib{position:absolute;inset:0;z-index:1}
 .glow{position:absolute;left:-15%;top:-12%;width:130%;height:64%;opacity:.5;-webkit-mask:linear-gradient(#000 20%,transparent);mask:linear-gradient(#000 20%,transparent);image-rendering:auto;pointer-events:none}
 .lview{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:calc(var(--st) + 10px) 0 calc(var(--sb) + 104px)}
 .lview>*{max-width:760px;margin-inline:auto}
