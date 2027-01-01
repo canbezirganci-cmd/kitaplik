@@ -90,15 +90,21 @@ export function liquidRange(input, cls = '') {
     drag.over = Math.sign(d) * 10 * (1 - 1 / (Math.abs(d) / 40 + 1)); if (val !== +input.value) { input.value = val; input.dispatchEvent(new Event('input', { bubbles: true })); } run();
   };
   const left = () => el.getBoundingClientRect().left;
+  const measure = () => { const a = el.clientWidth; if (!a || a === W) return; W = a; inner.style.width = W + 'px'; x = goal(); v = 0; first = false; paint(); };
   const move = e => { if (e.pointerId === drag?.id) set(e.clientX - left() - drag.off); };
-  const end = e => { if (e.pointerId !== drag?.id) return; drag = null; el.removeEventListener('pointermove', move); input.dispatchEvent(new Event('change', { bubbles: true })); run(); };
+  const end = e => {
+    if (e.pointerId !== drag?.id) return; drag = null;
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+    input.dispatchEvent(new Event('change', { bubbles: true })); run();
+  };
   el.addEventListener('pointerdown', e => {
-    if (drag || !e.isPrimary || e.button || !W) return; e.preventDefault(); const p = e.clientX - left(), on = p > x - 8 && p < x + K + 8;
-    drag = { id: e.pointerId, off: on ? p - x : K / 2, over: 0 }; try { el.setPointerCapture(e.pointerId); } catch { /* parmak kalkmış */ } el.addEventListener('pointermove', move); if (on) run(); else set(p - K / 2);
+    if (drag || !e.isPrimary || e.button) return; measure(); if (!W) return; e.preventDefault(); const p = e.clientX - left(), on = p > x - 8 && p < x + K + 8;
+    drag = { id: e.pointerId, off: on ? p - x : K / 2, over: 0 }; try { el.setPointerCapture(e.pointerId); } catch { /* parmak kalkmış */ }
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    if (on) run(); else set(p - K / 2);
   });
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   input.addEventListener('input', () => drag || run()); input.sync = () => { if (!drag) run(); };
-  new ResizeObserver(() => { const a = el.clientWidth; if (a && a !== W) { W = a; inner.style.width = W + 'px'; x = goal(); v = 0; first = false; paint(); } }).observe(el);
+  new ResizeObserver(measure).observe(el);
   return el;
 }
 
