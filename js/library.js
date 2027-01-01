@@ -13,7 +13,8 @@ import { aiSettings } from './assistant.js';
 import { makeBackup, restore, shareFile } from './backup.js';
 import { cloudSettings, nudge } from './bulut.js';
 import { batteryButton } from './pil.js';
-import { lower } from './text.js';
+import { yearCard, lastYear } from './yil.js';
+import { lower, tidy } from './text.js';
 import { COLORS } from './reader.js';
 
 const HUES = ['#7a3b2e', '#24506b', '#37593f', '#5b3f73', '#7d5a1e', '#2f3f7a', '#6d2f4d'];
@@ -51,7 +52,7 @@ export class Library {
       }
       if (!this.covers.has(b.id)) this.covers.set(b.id, await db.getCover(b.id).catch(() => null)); b.cover = this.covers.get(b.id);
     }
-    this.books = L; if (this.lost?.length) setTimeout(() => this.redoCovers(), 400); this.stats = await db.get('kv', 'stats') || {}; }
+    this.books = L; if (this.lost?.length) setTimeout(() => this.redoCovers(), 400); this.stats = await db.get('kv', 'stats') || {}; this.hls = (await db.all('notes')).filter(n => n.type === 'hl'); }
   async redoCovers() { // okunamayan kapağı kitabın kendisinden yeniden çıkar
     const L = this.lost.splice(0); for (const { id, type, title } of L) try {
       const buf = await db.get('files', id), r = type === 'pdf' ? await importPdf(buf, title) : await EpubDoc.import(buf, title), c = await smallCover(r.cover); if (c) { await db.putCover(id, c); this.covers.set(id, c); const b = this.books.find(x => x.id === id); if (b) b.cover = c; }
@@ -89,7 +90,14 @@ export class Library {
     if (!this.books.length) return [...out, this.empty()];
     if (last) out.push(h('button.hero', { type: 'button', 'data-b': last.id, onclick: () => this.openBook(last) }, cover(last), h('div.ht', h('small', last.pct > .001 ? 'Kaldığın yer' : 'Yeni başladın'), h('h2', last.title), last.author && h('p', last.author), h('div.bar', h('i', { style: { width: pct(last.pct).slice(1) + '%' } })), h('p.meta', `${pct(last.pct)}${last.time > 6e4 ? ', ' + dur(last.time / 6e4) + ' okudun' : ''}`), h('span.go', 'Devam et'))));
     const rail = (t, l) => l.length ? h('section', h('h2.st', t), h('div.rail', l.map(b => this.tile(b)))) : null;
-    out.push(rail('Diğer okudukların', now.slice(1, 12)), rail('Sırada bekleyenler', this.books.filter(b => !b.opened && !b.drop).sort((a, b) => b.added - a.added).slice(0, 20)), this.week()); return out;
+    out.push(this.quote()); out.push(rail('Diğer okudukların', now.slice(1, 12)), rail('Sırada bekleyenler', this.books.filter(b => !b.opened && !b.drop).sort((a, b) => b.added - a.added).slice(0, 20)), lastYear(this), yearCard(this), this.week()); return out;
+  }
+  // Günün alıntısı: gün boyu aynı kalır, hepsi görünmeden aynısı gelmez; bırakılan kitaplardan seçilmez
+  quote() {
+    const T = new Map(this.books.filter(b => !b.drop).map(b => [b.id, b])), L = this.hls.filter(n => T.has(n.book) && n.text?.trim().length >= 25); if (!L.length) return null;
+    let q = {}; try { q = JSON.parse(localStorage.getItem('alinti')) || {}; } catch { /* ilk gün */ } const day = today(); let n = q.d === day && L.find(x => x.id === q.id);
+    if (!n) { let seen = (q.seen || []).filter(id => L.some(x => x.id === id)); if (seen.length >= L.length) seen = L.length > 1 ? seen.slice(-1) : []; const P = L.filter(x => !seen.includes(x.id)); n = P[Math.floor(Math.random() * P.length)]; try { localStorage.setItem('alinti', JSON.stringify({ d: day, id: n.id, seen: [...seen, n.id] })); } catch { /* dolu */ } }
+    const b = T.get(n.book); return h('button.card.alinti', { type: 'button', style: { '--c': COLORS[n.color] || COLORS.sari }, onclick: () => this.openBook(b, { c: n.c, o: n.s, id: n.id }) }, h('small', 'Günün alıntısı'), h('p', tidy(n.text)), h('span', b.title, h('em', pct(n.pct))));
   }
   empty() { return h('div.none', h('div.stackc', h('i'), h('i'), h('i')), h('h2', 'Kitaplığın boş'), h('p', 'iPhone’undaki EPUB ve PDF dosyalarını ekle. Bulut yedeğini açmazsan kitapların telefonundan çıkmaz.'), h('button.btn.pri', { type: 'button', onclick: () => this.file.click() }, 'Kitap ekle'), h('button.btn', { type: 'button', onclick: () => this.sample() }, 'Kısa rehberle dene')); }
   async sample() { try { const r = await fetch('./rehber.epub'); if (!r.ok) throw 0; await this.add([new File([await r.blob()], 'rehber.epub')]); } catch { toast('Rehber indirilemedi, internetini kontrol et'); } }
@@ -200,7 +208,7 @@ export class Library {
       info.textContent = q || f.c ? `${L.length} not bulundu` : `${L.length} not`; const G = [...by].sort((a, b) => Math.max(...b[1].map(n => n.at)) - Math.max(...a[1].map(n => n.at)));
       list.replaceChildren(...(G.length ? G.map(([id, M]) => {
         const b = T.get(id), all = q || f.c || f.open.has(id) || M.length <= 4; M.sort((x, y) => x.pct - y.pct); const show = all ? M : [...M].sort((x, y) => y.at - x.at).slice(0, 3).sort((x, y) => x.pct - y.pct);
-        return h('section.nb', h('div.nh', cover(b), h('div', h('h2', b.title), h('small', `${M.length} not`)), ibtn('share', 'Notları paylaş', () => this.shareNotes(b))), show.map(n => h('button.nq', { type: 'button', style: { '--c': COLORS[n.color] }, onclick: () => this.openBook(b, { c: n.c, o: n.s }) }, h('p', hi(n.text, q)), n.note && h('em', hi(n.note, q)), h('small', [n.title, pct(n.pct)].filter(Boolean).join(', ')))), !all && h('button.btn.wide', { type: 'button', onclick: () => { f.open.add(id); draw(); } }, `${M.length - 3} not daha`));
+        return h('section.nb', h('div.nh', cover(b), h('div', h('h2', b.title), h('small', `${M.length} not`)), ibtn('share', 'Notları paylaş', () => this.shareNotes(b))), show.map(n => h('button.nq', { type: 'button', style: { '--c': COLORS[n.color] }, onclick: () => this.openBook(b, { c: n.c, o: n.s, id: n.id }) }, h('p', hi(n.text, q)), n.note && h('em', hi(n.note, q)), h('small', [n.title, pct(n.pct)].filter(Boolean).join(', ')))), !all && h('button.btn.wide', { type: 'button', onclick: () => { f.open.add(id); draw(); } }, `${M.length - 3} not daha`));
       }) : [h('p.empty', 'Aradığın gibi bir not yok.')]));
     };
     inp.addEventListener('input', () => { f.q = inp.value; draw(); });

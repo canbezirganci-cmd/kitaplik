@@ -33,13 +33,14 @@ export class Reader {
       h('div.pill.glass', ibtn('back', 'Kitaplığa dön', () => this.close()), ibtn('list', 'İçindekiler', () => this.openToc())),
       h('div.pill.glass', ibtn('sun', 'Işık', () => settingsPanel(this, 'isik')), ibtn('aa', 'Görünüm', () => settingsPanel(this)), ibtn('search', 'Ara', () => this.openSearch()), this.btnBm));
     this.range = h('input', { type: 'range', min: '0', max: '1000', step: '1', 'aria-label': 'Kitapta ilerle' }); this.tip = h('div.tip.glass');
-    this.bot = h('div.rbot', this.tip, h('div.scrub.glass', liquidRange(this.range)), h('button.orb.glass', { type: 'button', 'aria-label': 'Asistan', onclick: () => { this.chrome(false); openAssistant(this); } }, h('div.orbin'), icon('ai')));
+    this.bot = h('div.rbot', this.tip, h('div.scrub.glass', this.where = h('div.yer', h('b'), h('span')), liquidRange(this.range)), h('button.orb.glass', { type: 'button', 'aria-label': 'Asistan', onclick: () => { this.chrome(false); openAssistant(this); } }, h('div.orbin'), icon('ai')));
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
+    this.peekEl = h('div.gozat.glass', h('button', { type: 'button', onclick: () => this.peekBack() }, icon('undo'), this.peekTx = h('span')), h('i.sep'), h('button', { type: 'button', onclick: () => this.peekStay() }, 'Buradan oku'));
     this.selbar = h('div.selbar.glass', Object.entries(COLORS).map(([k, c]) => h('button.dot', { type: 'button', 'aria-label': 'Altını çiz: ' + k, style: { '--c': c }, onclick: () => this.addHl(k) })),
       h('i.sep'), ibtn('ai', 'Asistana sor', () => { const s = this.sel; this.unpick(); if (s) openAssistant(this, { sel: { ...s } }); }), ibtn('what', 'Bu neydi?', () => this.lookup()), ibtn('wiki', 'Vikipedi', () => { const t = this.sel?.text; this.unpick(); if (t) openWiki(t); }), ibtn('note', 'Not ekle', () => this.addHl('sari', true)), ibtn('copy', 'Kopyala', () => this.copySel()));
     this.tiltEl = h('div.tilt', { 'aria-hidden': 'true' }, h('div', h('i'), h('i'), h('i'), h('i')), h('i.sh')); this.brow = h('div.brow', { 'aria-hidden': 'true' }); this.tilt = new Tilt(this.tiltEl);
-    this.root.replaceChildren(this.stage, this.brow, this.tiltEl, this.backBtn, this.top, this.bot, this.selbar, this.hud);
-    this.range.addEventListener('input', () => { const t = this.fromPct(this.range.value / 1000); this.tip.replaceChildren(h('b', this.chapTitle(t) || this.book.title), h('span', this.isPage() ? `Sayfa ${t.pg + 1}` : pct(this.range.value / 1000))); this.tip.classList.add('on'); });
+    this.root.replaceChildren(this.stage, this.brow, this.tiltEl, this.backBtn, this.peekEl, this.top, this.bot, this.selbar, this.hud);
+    this.range.addEventListener('input', () => { const t = this.fromPct(this.range.value / 1000); this.place(t, this.range.value / 1000); this.tip.replaceChildren(h('b', this.chapTitle(t) || this.book.title), h('span', this.isPage() ? `Sayfa ${t.pg + 1}` : pct(this.range.value / 1000))); this.tip.classList.add('on'); });
     this.range.addEventListener('change', () => { this.tip.classList.remove('on'); this.goto(this.fromPct(this.range.value / 1000)); });
     this.pick = new Picker(this); this.gestures();
     document.addEventListener('selectionchange', () => { if (!this.book || this.isPage()) return; clearTimeout(this.selT); this.selT = setTimeout(() => this.onSelect(), 220); });
@@ -51,8 +52,9 @@ export class Reader {
   isPage() { return this.book?.type === 'pdf' && this.book.mode !== 'text'; }
 
   // ================= aç / kapat
-  async open(book) {
-    if (this.opening) return; if (this.closing) this.teardown(); this.opening = true; let fl = null, bt = 0;
+  // loc: nottan ya da alıntıdan gelindi. Orası yalnız göz atmadır, kaldığın yer değişmez (peek)
+  async open(book, loc) {
+    if (this.opening) return; if (this.closing) this.teardown(); this.opening = true; let fl = null, bt = 0; const keep = loc && { opened: book.opened, read: book.read, mode: book.mode }; this.peek = null; if (loc && book.type === 'pdf') book.mode = 'text';
     try {
       if (book.type === 'pdf' && !book.mode) { if (book.info.scan) book.mode = 'page'; else { const m = await this.askMode(); if (!m) return; book.mode = m; } }
       const from = shelfCover(book.id); fl = takeOff(from ? from.cloneNode(true) : this.makeCover(book), from); bt = setTimeout(() => busy('Açılıyor…'), 900);
@@ -60,11 +62,12 @@ export class Reader {
       this.book = book; this.notes = await db.notesOf(book.id); this.backs = [];
       if (book.type === 'epub') this.doc = new EpubDoc(buf, book.info);
       else { this.pages = new PdfPages(await openPdf(buf)); this.pdfToc = await this.pages.toc(); await this.pages.analyze(); if (book.mode === 'text') await this.prepText(); }
+      if (loc && !this.isPage()) { const n = this.notes.find(x => x.id === loc.id); if (n) loc = { c: n.c, o: n.s }; this.peek = { ...this.spot(), ...keep }; book.pos = { c: loc.c, o: loc.o }; }
       const last = book.read || book.opened; book.first ||= Date.now(); book.opened = Date.now(); this.paint(); await this.fonts();
       this.root.classList.add('on'); this.chrome(false); this.dim = this.stage.clientWidth + 'x' + this.stage.clientHeight;
-      await this.build(); this.last = Date.now(); this.wake(); clearTimeout(bt); busy(); await fl.open(); fl = null; if (!this.book) return; this.recap(last).catch(e => console.error(e));
+      await this.build(); this.last = Date.now(); this.wake(); clearTimeout(bt); busy(); await fl.open(); fl = null; if (!this.book) return; if (this.peek) this.showPeek(); else this.recap(last).catch(e => console.error(e));
       if (!S.tipped) { S.tipped = 1; save(); this.chrome(true); toast('Ortaya dokun: menü. Kenarlara dokun: sayfa çevir.'); }
-    } catch (e) { console.error(e); fl?.cancel(); this.teardown(); toast(e.message || 'Kitap açılamadı'); } finally { clearTimeout(bt); busy(); this.opening = false; }
+    } catch (e) { console.error(e); fl?.cancel(); if (keep) Object.assign(book, this.peek || keep); this.teardown(); toast(e.message || 'Kitap açılamadı'); } finally { clearTimeout(bt); busy(); this.opening = false; }
   }
   askMode() {
     return new Promise(res => {
@@ -90,7 +93,7 @@ export class Reader {
     b.tv = TEXT_VER; await db.putBook(b);
   }
   async setMode(m) {
-    const b = this.book; if (b.mode === m) return;
+    const b = this.book; if (b.mode === m) return; if (this.peek) { await this.peekBack(); if (b.mode === m) return closeSheets(); }
     closeSheets(); busy('Hazırlanıyor…');
     try {
       if (m === 'text') { const pg = b.pg || 0; b.mode = 'text'; if (!this.doc) await this.prepText(); if (b.mode === 'text') b.pos = await this.doc.pageToLoc(pg); }
@@ -121,7 +124,7 @@ export class Reader {
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
-  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ this.persist(); closeSheets(); this.idle(); const b = this.book, l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); this.onClose(b, l); }
+  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ this.persist(); closeSheets(); this.idle(); const b = this.book, p = this.peek, now = this.spot(), l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); if (p) { Object.assign(b, p); this.peek = null; this.showPeek(); } this.onClose(b, l, p && !b.done && Math.abs(now.pct - p.pct) > .002 && now); }
   teardown() {
     clearTimeout(this.closing); this.closing = 0; this.tilt.stop(); this.tiltAsked = false; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
@@ -146,17 +149,19 @@ export class Reader {
     this.settled({ c, o, s, e }, user);
   }
   settled(at, user) {
-    const b = this.book; if (!b) return; const was = this.at; this.at = at; this.marks();
+    const b = this.book; if (!b || this.closing) return; const was = this.at; this.at = at; this.marks();
     if (this.isPage()) { b.pg = at.pg; b.pct = (at.pg + 1) / this.pages.n; } else { b.pos = { c: at.c, o: at.o }; b.pct = this.pctOf(at.c, at.e >= this.doc.ch[at.c].len && at.c === this.doc.n - 1 ? at.e : at.o); }
-    this.range.value = Math.round(b.pct * 1000); this.range.sync();
+    this.range.value = Math.round(b.pct * 1000); this.range.sync(); this.place(at, b.pct);
     const bm = this.bookmark(); this.btnBm.classList.toggle('fill', !!bm); this.view.L?.forEach((l, i) => l.bm.classList.toggle('on', i === 1 && !!bm));
     if (user && this.sel?.own && this.view.L) this.unpick();
     if (user) this.track(was, at);
+    if (user && this.peek?.pos && this.peek.mode !== 'page' && was?.c != null && at.c != null) { const C = this.doc.cum, k = C[this.peek.pos.c] + this.peek.pos.o; if (C[was.c] + was.o < k && C[at.c] + (at.e ?? at.o) > k) { this.peek = null; this.showPeek(); } } // okuya okuya kaldığı yere vardı
     if (user && this.view.box && !b.done && !this.isPage() && at.c === this.doc.n - 1 && this.view.box.scrollTop + this.view.box.clientHeight > this.view.box.scrollHeight - 6) this.finish();
     if (user && this.backs.length && ++this.backAge > 6) { this.backs = []; this.showBack(); }
     clearTimeout(this.sv); this.sv = setTimeout(() => this.persist(), 500); this.wake();
   }
-  persist() { const b = this.book; if (b) return db.putBook(b).catch(e => { console.error(e); toast(e?.name === 'QuotaExceededError' ? 'Kaldığın yer kaydedilemedi: uygulamaya ayrılan yer doldu' : `Kaldığın yer kaydedilemedi (${e?.name || 'hata'})`); }); }
+  persist() { const b = this.book; if (b) return db.putBook({ ...b, ...this.peek }).catch(e => { console.error(e); toast(e?.name === 'QuotaExceededError' ? 'Kaldığın yer kaydedilemedi: uygulamaya ayrılan yer doldu' : `Kaldığın yer kaydedilemedi (${e?.name || 'hata'})`); }); }
+  place(t, p) { this.where.firstChild.textContent = this.chapTitle(t) || this.book.title; this.where.lastChild.textContent = this.isPage() ? `${t.pg + 1} / ${this.pages.n}` : pct(p); }
   pctOf(c, o) { return clamp((this.doc.cum[c] + o) / this.doc.total, 0, 1); }
   fromPct(p) {
     if (this.isPage()) return { pg: clamp(Math.round(p * this.pages.n) - 1, 0, this.pages.n - 1) };
@@ -171,6 +176,22 @@ export class Reader {
     if (remember) { this.backs.push(this.here()); if (this.backs.length > 10) this.backs.shift(); this.backAge = 0; }
     this.last = Date.now(); await this.view.go(loc); this.showBack();
   }
+  // ---- göz atma: peek, dönülecek asıl yeri tutar; veritabanına hep o yazılır
+  spot() { const b = this.book; return { pos: b.pos && { ...b.pos }, pg: b.pg, pct: b.pct, mode: b.mode }; }
+  async peekAt(loc) {
+    const a = this.at; if (!this.peek && !(a?.c === loc.c && loc.o >= a.s && loc.o < a.e)) this.peek = this.spot();
+    this.last = Date.now(); await this.view.go(loc); this.showPeek();
+  }
+  showPeek() { // birkaç saniye görünür, sonra menüyle birlikte gelir
+    clearTimeout(this.pk); const p = this.peek; this.peekEl.classList.toggle('var', !!p); this.peekEl.classList.toggle('on', !!p); if (!p) return;
+    this.backs = []; this.showBack(); this.peekTx.textContent = `Kaldığın yer ${pct(p.pct)}`; this.pk = setTimeout(() => this.peekEl.classList.remove('on'), 7000);
+  }
+  async peekBack() {
+    const b = this.book, p = this.peek; if (!p) return; const m = b.mode; this.peek = null; this.showPeek(); this.chrome(false);
+    Object.assign(b, p, { opened: Date.now(), read: b.read, mode: p.mode || m }); this.last = Date.now();
+    if (b.mode !== m) await this.build(); else await this.view.go(this.isPage() ? { pg: b.pg || 0 } : { ...this.pos() });
+  }
+  peekStay() { this.peek = null; this.showPeek(); this.chrome(false); this.book.opened = Date.now(); this.persist(); toast('Artık kaldığın yer burası'); }
   showBack() { // birkaç saniye görünür, sonra kendiliğinden gider
     clearTimeout(this.bk); const on = this.backs.length > 0; this.backBtn.classList.toggle('on', on);
     if (on) this.bk = setTimeout(() => { this.backs = []; this.backBtn.classList.remove('on'); }, 6000);
@@ -180,7 +201,7 @@ export class Reader {
     const b = this.view.box; b.scrollBy({ top: d * (b.clientHeight - 90), behavior: 'smooth' });
   }
   finish() {
-    const b = this.book, first = !b.done; b.pct = 1; if (first) b.done = Date.now(); this.persist(); if (first) this.finishCard(b); else toast('Kitabın sonundasın', { label: 'Kartı göster', run: () => this.finishCard(b) });
+    if (this.peek) return toast('Kitabın sonundasın'); const b = this.book, first = !b.done; b.pct = 1; if (first) b.done = Date.now(); this.persist(); if (first) this.finishCard(b); else toast('Kitabın sonundasın', { label: 'Kartı göster', run: () => this.finishCard(b) });
   }
   async finishCard(b) {
     const N = (await db.notesOf(b.id)).filter(n => n.type === 'hl'), Q = N.filter(n => n.text.length > 24).sort((x, y) => (y.note ? 1 : 0) - (x.note ? 1 : 0) || Math.abs(x.text.length - 130) - Math.abs(y.text.length - 130)).map(n => n.text), t0 = b.first || b.added || b.done, days = Math.max(1, Math.round((new Date(b.done).setHours(0, 0, 0, 0) - new Date(t0).setHours(0, 0, 0, 0)) / 864e5) + 1), D = t => new Date(t).toLocaleDateString('tr', { day: 'numeric', month: 'long' });
@@ -460,14 +481,14 @@ export class Reader {
   // ================= içindekiler / arama
   openToc(tab = 0) {
     this.chrome(false); const body = h('div.scroll'), names = ['İçindekiler', 'Resimler', 'Yer imleri', 'Notlar'], here = this.chapAt(this.at);
-    const go = l => { s.close(); this.goto(l); };
+    const go = l => { s.close(); this.goto(l); }, look = l => { s.close(); this.peekAt(l); };
     const draw = i => {
       const run = ++turn; body.scrollTop = 0; let rows;
       if (i === 0) { rows = this.toc().map((t, k) => h('button.row' + (k === here ? '.on' : ''), { type: 'button', style: { '--l': t.l }, onclick: () => go(t.pg != null ? { pg: t.pg } : { c: t.c, o: t.o }) }, h('span', t.t), h('small', t.pg != null ? t.pg + 1 : pct(this.pctOf(t.c, t.o))))); if (!rows.length) rows = h('p.empty', 'Bu kitapta içindekiler listesi yok. Alttaki çubukla ilerleyebilirsin.'); }
       else if (i === 1) { if (this.isPage()) rows = h('p.empty', 'Resimler metin modunda listelenir. Aa menüsünden geçebilirsin.'); else { rows = h('p.empty', 'Resimler toplanıyor…'); setTimeout(() => this.gallery(body, () => run === turn && open && !!this.book, go, () => s.close()).catch(e => console.error(e))); } }
       else {
         const page = this.isPage(), L = this.notes.filter(n => n.type === (i === 2 ? 'bm' : 'hl') && (n.pg != null) === page).sort((a, b) => a.pct - b.pct);
-        rows = L.map(n => h('button.row.nt', { type: 'button', onclick: () => go(n.pg != null ? { pg: n.pg } : { c: n.c, o: n.o ?? n.s }) }, h('span', i === 3 ? { style: { '--c': COLORS[n.color] }, class: 'q' } : null, n.text || (n.pg != null ? `Sayfa ${n.pg + 1}` : 'Yer imi'), n.note && h('em', n.note)), h('small', pct(n.pct))));
+        rows = L.map(n => h('button.row.nt', { type: 'button', onclick: () => i === 3 ? look({ c: n.c, o: n.s }) : go(n.pg != null ? { pg: n.pg } : { c: n.c, o: n.o }) }, h('span', i === 3 ? { style: { '--c': COLORS[n.color] }, class: 'q' } : null, n.text || (n.pg != null ? `Sayfa ${n.pg + 1}` : 'Yer imi'), n.note && h('em', n.note)), h('small', pct(n.pct))));
         if (!L.length) rows = h('p.empty', i === 2 ? 'Sağ üstteki yer imi simgesine dokununca burada görünür.' : page ? 'Altını çizmek ve not almak metin modunda çalışır.' : 'Bir cümleye basılı tut, renk seç. Altını çizdiklerin burada toplanır.');
       }
       body.replaceChildren(...[rows].flat()); const on = $('.row.on', body); if (on) requestAnimationFrame(() => { body.scrollTop = on.offsetTop - body.clientHeight / 3; });
