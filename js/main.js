@@ -1,18 +1,22 @@
-import { $, toast, topSheet } from './util.js';
+import { $, toast, topSheet, pct } from './util.js';
 import { applyLight } from './settings.js';
 import { Library } from './library.js';
 import { Reader } from './reader.js';
 import { cover } from './library.js';
+import { autoSync } from './bulut.js';
+import { watchBattery, askAfterReading } from './pil.js';
 import { launch, shelfCover } from './motion.js';
 import { liquidPress } from './liquid.js';
 
 applyLight();
 const sys = () => $('#app').classList.toggle('sys', parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) > 0);
 sys(); addEventListener('resize', sys);
-const reader = new Reader((b, l) => lib.refresh().catch(e => console.error(e)).then(() => l.land(shelfCover(b.id))));
+const reader = new Reader((b, l, here) => lib.refresh().catch(e => console.error(e)).then(() => l.land(shelfCover(b.id))).then(() => { if (here) toast(`Kaldığın yer duruyor: ${pct(b.pct)}`, { label: 'Burayı kaydet', run: () => { const x = lib.books.find(y => y.id === b.id); if (x) lib.upd(x, { ...here, opened: Date.now() }); } }); }).then(askAfterReading));
 reader.makeCover = cover; liquidPress();
-const lib = new Library(async (b, loc) => { if (loc) { b.pos = loc; if (b.type === 'pdf') b.mode = 'text'; } await reader.open(b); });
-lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl));
+const lib = new Library((b, loc) => reader.open(b, loc));
+lib.refresh().catch(e => { console.error(e); toast('Kitaplık açılamadı. Gizli sekmede olabilirsin.'); }).then(() => launch(lib.view, lib.dockEl)).then(() => setTimeout(() => lib.kis.start(), 1000));
+autoSync(lib);
+watchBattery();
 lib.card = b => reader.finishCard(b);
 window.kitaplik = { lib, reader };
 

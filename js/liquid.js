@@ -109,7 +109,7 @@ export function liquidRange(input, cls = '') {
 }
 
 // ---- cam düğmeler: basınca şişer, parmağa doğru esner, bırakınca sallanarak yerine oturur
-const PRESS = '.orb,.aisend,.aitog,.aichips button,.cite,.pill,.addb,.rnd,.ring,.btn,.backpill,.selbar,.choice button,.fonts button,.papers button,.turns button,.themes button,.pics button';
+const PRESS = '.orb,.aisend,.aitog,.aichips button,.cite,.pill,.addb,.rnd,.ring,.btn,.backpill,.selbar,.choice button,.fonts button,.papers button,.turns button,.themes button,.temalar button,.pil,.pics button,.alinti,.yilk,.birak';
 export function liquidPress(root = document) {
   const still = matchMedia('(prefers-reduced-motion:reduce)'), live = new Set(); let raf = 0, last = 0;
   const tick = now => {
@@ -149,3 +149,5 @@ export function liquidPress(root = document) {
     if (!glassRaf) glassRaf = requestAnimationFrame(paintGlass);
   }, { passive: true });
 }
+// Kart camı: bulanık zemin, kenarda ışığı kıran halka. Resimleri kış motoru doldurur, kış dışında gerçek bulanıklık kullanılır
+export const cam = () => h('u.cam', { 'aria-hidden': 'true' }, h('img', { alt: '' }), h('s', h('img', { alt: '' })));

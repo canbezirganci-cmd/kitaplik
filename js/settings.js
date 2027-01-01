@@ -2,12 +2,25 @@ import { $, clamp } from './util.js';
 export const DEF = {
   theme: 'krem', font: 'literata', size: 19, weight: 400, lh: 1.55, mx: 26, align: 'justify', hyph: true,
   turn: 'slide', warm: 0.15, dim: 0, auto: false, from: '20:00', to: '07:00', edge: true, awake: true,
-  goal: 20, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent',
+  goal: 20, yil: 12, foot: 0, tint: true, crop: true, view: 'grid', pinH: 0, blend: true, paper: 'book', grain: .5, inky: true, tilt: false, aiAll: false, aiWeb: false, aiThink: false, sort: 'recent', kis: null, pilUyar: true, pilSor: true, kisTema: 'kar',
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ayar') || '{}'); } catch { /* varsayılanlar */ }
 export const S = { ...DEF, ...saved };
 export const save = () => { try { localStorage.setItem('ayar', JSON.stringify(S)); } catch { /* dolu */ } };
+
+// Kış teması: elle açılıp kapatılmadıysa aralık, ocak ve şubatta kendiliğinden açık
+export const winter = () => S.kis ?? [11, 0, 1].includes(new Date().getMonth());
+export const WINTERS = { // end: manzaranın ekranın dibindeki rengi
+  kar: { n: 'Kar Gecesi', d: 'Karı sil', end: '#1b2440' },
+  bugu: { n: 'Buğulu Cam', d: 'Buğuya çiz', end: '#171219' },
+  somine: { n: 'Şömine Başı', d: 'Közü canlandır', end: '#170d0d' },
+  istanbul: { n: 'İstanbul’da Kar', d: 'Vapuru izle', end: '#161d3c' },
+  kuzey: { n: 'Kuzey Işıkları', d: 'Işıkla çiz', end: '#0a1c28' },
+};
+const ids = Object.keys(WINTERS), day = () => { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
+export const winterId = () => !winter() ? '' : S.kisTema === 'gun' ? ids[day() % ids.length] : WINTERS[S.kisTema] ? S.kisTema : 'kar';
+const home = () => WINTERS[winterId()]?.end || '#0b0a09'; // kitaplığın dip rengi
 
 export const THEMES = {
   beyaz: { n: 'Beyaz', paper: '#ffffff', ink: '#1b1b1d' },
@@ -52,7 +65,7 @@ export function lightRGB(warm, dim) { // 6500K → 2000K
   const q = 1 - 0.86 * clamp(dim, 0, 1);
   return [q, clamp(g, 0, 1) * q, clamp(b, 0, 1) * q].map(v => Math.round(v * 255));
 }
-let peek = 0, back = '#0b0a09';
+let peek = 0, back = home();
 export function applyLight(preview) {
   if (preview) { peek = Date.now() + 1600; setTimeout(applyLight, 1650); }
   const w = Date.now() < peek ? S.warm : warmNow();
@@ -63,6 +76,6 @@ export function applyLight(preview) {
   const c = [1, 3, 5].map((i, k) => Math.round(parseInt(back.slice(i, i + 2), 16) * [r, g, b][k] / 255));
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = `rgb(${c})`;
 }
-export function setBack(c = '#0b0a09') { back = c; applyLight(); }
+export function setBack(c = home()) { back = c; applyLight(); }
 setInterval(() => S.auto && applyLight(), 30000);
 document.addEventListener('visibilitychange', () => document.hidden || applyLight());

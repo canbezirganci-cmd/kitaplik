@@ -29,6 +29,7 @@ export const get = (s, k) => tx(s, 'readonly', o => o.get(k));
 export const all = s => tx(s, 'readonly', o => o.getAll());
 export const put = (s, v, k) => tx(s, 'readwrite', o => k === undefined ? o.put(v) : o.put(v, k));
 export const del = (s, k) => tx(s, 'readwrite', o => o.delete(k));
+export const putNote = n => { n.ed = Date.now(); return put('notes', n); }; // ed: son düzenleme, iki cihaz birleşirken yenisi kazanır
 export const notesOf = id => tx('notes', 'readonly', o => o.index('book').getAll(id));
 // iOS, veritabanından okunan bir Blob'u geri yazarken hata verebiliyor (WebKit 188438, 268037).
 // Bu yüzden kitap kaydı düz veri olarak yazılır, kapak ayrı ve ham bayt olarak durur.
