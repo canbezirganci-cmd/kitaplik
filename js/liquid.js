@@ -72,7 +72,7 @@ export function liquidSeg(items, cur, pick) {
 export function liquidRange(input, cls = '') {
   const K = 38, inner = h('i.lt'), knob = h('div.lk', inner), track = h('i.lt'), el = h('div.lr' + (cls ? '.' + cls : ''), track, knob, input);
   let W = 0, x = 0, v = 0, l = 0, lv = 0, raf = 0, last = 0, drag = null, first = true;
-  const still = matchMedia('(prefers-reduced-motion:reduce)'), lo = () => +input.min, hi = () => +input.max, goal = () => (input.value - lo()) / (hi() - lo() || 1) * (W - K);
+  const still = matchMedia('(prefers-reduced-motion:reduce)'), lo = () => +input.min, hi = () => +input.max, goal = () => (input.value - lo()) / (hi() - lo() || 1) * Math.max(0, W - K);
   function paint() {
     const s = clamp(Math.abs(v) / 2400, 0, .28), sx = (1 + .3 * l) * (1 + s), sy = (1 + .42 * l) * (1 - s * .6), z = 1 + .35 * l;
     knob.style.transform = `translate3d(${x}px,0,0) scale(${sx},${sy})`; knob.style.setProperty('--l', clamp(l, 0, 1).toFixed(3));
@@ -86,22 +86,56 @@ export function liquidRange(input, cls = '') {
   }
   const run = () => { if (!W) return; if (still.matches || first) { first = false; x = goal(); v = l = lv = 0; paint(); return; } if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
   const set = p => { // p: düğmenin sol kenarı
-    const M = W - K, q = clamp(p, 0, M), st = +input.step || 1, val = clamp(Math.round((q / M * (hi() - lo())) / st) * st + lo(), lo(), hi()), d = p - q;
+    const M = W - K; if (M <= 0) return;
+    const q = clamp(p, 0, M), st = +input.step || 1, val = clamp(Math.round((q / M * (hi() - lo())) / st) * st + lo(), lo(), hi()), d = p - q;
     drag.over = Math.sign(d) * 10 * (1 - 1 / (Math.abs(d) / 40 + 1)); if (val !== +input.value) { input.value = val; input.dispatchEvent(new Event('input', { bubbles: true })); } run();
   };
-  const left = () => el.getBoundingClientRect().left;
+  const posX = clientX => { const r = el.getBoundingClientRect(); return r.width ? (clientX - r.left) * (W / r.width) : 0; };
   const measure = () => { const a = el.clientWidth; if (!a || a === W) return; W = a; inner.style.width = W + 'px'; x = goal(); v = 0; first = false; paint(); };
-  const move = e => { if (e.pointerId === drag?.id) set(e.clientX - left() - drag.off); };
-  const end = e => {
-    if (e.pointerId !== drag?.id) return; drag = null;
-    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
-    input.dispatchEvent(new Event('change', { bubbles: true })); run();
+  const onBlur = () => finish(false);
+  const finish = (commit = true) => {
+    if (!drag) return; const d = drag; drag = null;
+    if (d.type === 'touch') {
+      removeEventListener('touchmove', tMove); removeEventListener('touchend', tEnd); removeEventListener('touchcancel', tCancel);
+    } else {
+      removeEventListener('pointermove', pMove); removeEventListener('pointerup', pEnd); removeEventListener('pointercancel', pCancel);
+    }
+    removeEventListener('blur', onBlur);
+    if (commit) input.dispatchEvent(new Event('change', { bubbles: true }));
+    run();
   };
-  el.addEventListener('pointerdown', e => {
-    if (drag || !e.isPrimary || e.button) return; measure(); if (!W) return; e.preventDefault(); const p = e.clientX - left(), on = p > x - 8 && p < x + K + 8;
-    drag = { id: e.pointerId, off: on ? p - x : K / 2, over: 0 }; try { el.setPointerCapture(e.pointerId); } catch { /* parmak kalkmış */ }
-    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  const start = (type, id, clientX) => {
+    measure(); if (!W) return false;
+    if (drag) finish(false);
+    const p = posX(clientX), on = p > x - 8 && p < x + K + 8;
+    drag = { type, id, off: on ? p - x : K / 2, over: 0 };
+    addEventListener('blur', onBlur);
     if (on) run(); else set(p - K / 2);
+    return true;
+  };
+  const pMove = e => { if (drag?.type === 'pointer' && e.pointerId === drag.id) set(posX(e.clientX) - drag.off); };
+  const pEnd = e => { if (drag?.type === 'pointer' && e.pointerId === drag.id) finish(true); };
+  const pCancel = e => { if (drag?.type === 'pointer' && e.pointerId === drag.id) finish(false); };
+  const findTouch = list => { for (const t of list) if (t.identifier === drag?.id) return t; return null; };
+  const tMove = e => { const t = drag?.type === 'touch' && findTouch(e.touches); if (!t) return; e.preventDefault(); set(posX(t.clientX) - drag.off); };
+  const tEnd = e => { if (drag?.type === 'touch' && findTouch(e.changedTouches)) finish(true); };
+  const tCancel = e => { if (drag?.type === 'touch' && findTouch(e.changedTouches)) finish(false); };
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (!start('touch', t.identifier, t.clientX)) return;
+    e.preventDefault();
+    addEventListener('touchmove', tMove, { passive: false });
+    addEventListener('touchend', tEnd);
+    addEventListener('touchcancel', tCancel);
+  }, { passive: false });
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || !e.isPrimary || e.button) return;
+    if (!start('pointer', e.pointerId, e.clientX)) return;
+    e.preventDefault();
+    addEventListener('pointermove', pMove);
+    addEventListener('pointerup', pEnd);
+    addEventListener('pointercancel', pCancel);
   });
   input.addEventListener('input', () => drag || run()); input.sync = () => { if (!drag) run(); };
   new ResizeObserver(measure).observe(el);
