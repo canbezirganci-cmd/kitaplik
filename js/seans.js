@@ -32,7 +32,7 @@ function begin(R, mins) {
     pill.lastChild.textContent = dur(Math.max(0, Math.ceil(cur.left / 6e4))) + ' kaldı';
   };
   cur.paint = paint; paint(); pill.classList.add('on');
-  pill.addEventListener('click', () => cur?.show());
+  pill.addEventListener('click', () => { if (cur) show(); });
   cur.tick = setInterval(() => {
     if (!cur || cur.eye || document.hidden || !$('#reader').classList.contains('on') || cur.R.book !== cur.book) return;
     cur.left -= 1000; paint();
@@ -60,7 +60,7 @@ function eyeBreak() {
 
 function show() {
   if (!cur) return;
-  const c = cur, st = h('p.mp'), draw = () => { if (c === cur) st.textContent = `${dur(Math.max(0, cur.left) / 6e4))} kaldı · ${pct(cur.R.book.pct)} · ${cur.R.chapTitle(cur.R.at) || cur.book.title}`; };
+  const c = cur, st = h('p.mp'), draw = () => { if (c === cur) st.textContent = `${dur(Math.max(0, cur.left) / 6e4)} kaldı · ${pct(cur.R.book.pct)} · ${cur.R.chapTitle(cur.R.at) || cur.book.title}`; };
   draw();
   const s = sheet([
     h('h3.mt', 'Okuma seansı'), st,
