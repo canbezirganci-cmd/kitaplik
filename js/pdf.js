@@ -134,7 +134,7 @@ export async function importPdf(buf, name) {
 }
 
 // ================= PDF → akan metin =================
-export const TEXT_VER = 3;
+export const TEXT_VER = 4;
 const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const mode = (m) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
 const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
@@ -146,7 +146,7 @@ const area = b => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
 const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 const near = (a, b, g) => a[0] - g < b[2] && b[0] - g < a[2] && a[1] - g < b[3] && b[1] - g < a[3];
 function cluster(boxes, gap) { // birbirine değen kutuları birleştir
-  let L = boxes.map(b => ({ b, n: 1 }));
+  let L = boxes.map(b => ({ b, n: b.n || 1 }));
   for (let again = true; again;) {
     again = false; const out = [];
     for (const x of L) { const y = out.find(o => near(o.b, x.b, gap)); if (y) { y.b = union(y.b, x.b); y.n += x.n; again = true; } else out.push(x); }
@@ -154,41 +154,84 @@ function cluster(boxes, gap) { // birbirine değen kutuları birleştir
   }
   return L;
 }
+const meet = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+// Binlerce küçük çizgiden oluşan çizim: komşu parçalar tek kutuda toplanır
+function thin(vec) {
+  if (vec.length < 1500) return vec; const G = new Map(), out = [];
+  for (const b of vec) { if (b[2] - b[0] > 40 || b[3] - b[1] > 40) { out.push(b); continue; } const k = (b[0] / 12 | 0) + ',' + (b[1] / 12 | 0), g = G.get(k), u = g ? union(g, b) : [...b]; u.n = (g?.n || 0) + (b.n || 1); G.set(k, u); }
+  return [...out, ...G.values()];
+}
+// Dönen listenin `miss` alanı: sayfada şekle benzeyen ama buradan çıkarılamayan bir şey kaldı, sayfanın görüntüsüne bakılmalı
 function findFigures(ops, O, v, items) {
   const W = v.width, H = v.height, A = W * H, img = [], vec = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
-  let m = [...v.transform]; const st = [];
-  const box = (q, x0 = 0, y0 = 0, x1 = 1, y1 = 1) => { const X = [], Y = []; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { X.push(q[0] * x + q[2] * y + q[4]); Y.push(q[1] * x + q[3] * y + q[5]); } return [Math.max(0, Math.min(...X)), Math.max(0, Math.min(...Y)), Math.min(W, Math.max(...X)), Math.min(H, Math.max(...Y))]; };
+  let m = [...v.transform], clip = [0, 0, W, H], cut = false, miss = false; const st = [], forms = [], open = [], push = () => st.push([m, clip]), pop = () => { [m, clip] = st.pop() || [m, clip]; };
+  const box = (q, x0 = 0, y0 = 0, x1 = 1, y1 = 1) => { const X = [], Y = []; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { X.push(q[0] * x + q[2] * y + q[4]); Y.push(q[1] * x + q[3] * y + q[5]); } return meet([Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], clip); }; // kırpılan kısım görünmez, sayılmaz
   ops.fnArray.forEach((f, k) => {
     const a = ops.argsArray[k];
     switch (f) {
-      case O.save: st.push(m); break;
-      case O.restore: m = st.pop() || m; break;
+      case O.save: push(); break;
+      case O.restore: pop(); break;
+      case O.clip: case O.eoClip: cut = true; break;
+      case O.shadingFill: miss = true; break;
       case O.transform: m = mul(m, a); break;
-      case O.paintFormXObjectBegin: st.push(m); if (a?.[0]) m = mul(m, a[0]); break;
-      case O.paintFormXObjectEnd: m = st.pop() || m; break;
+      case O.paintFormXObjectBegin: push(); if (a?.[0]) m = mul(m, a[0]); if (a?.[1]) clip = box(m, ...a[1]); open.push([vec.length, img.length]); break;
+      case O.paintFormXObjectEnd: { pop(); const [i, j] = open.pop() || [0, 0], L = [...vec.slice(i), ...img.slice(j)]; if (L.length > 3) { const b = L.reduce(union); if (area(b) < A * .5) forms.push(b); } break; }
       case O.paintImageXObject: case O.paintInlineImageXObject: case O.paintImageMaskXObject: { const b = box(m), n = typeof a[0] === 'string' ? a[1] : a[0]?.width; b.d = n / (Math.hypot(m[0], m[1]) || 1); img.push(b); break; }
       case O.paintImageXObjectRepeat: for (let i = 0; i < a[3].length; i += 2) img.push(box(mul(m, [a[1], 0, 0, a[2], a[3][i], a[3][i + 1]]))); break;
       case O.paintInlineImageXObjectGroup: for (const g of a[1] || []) img.push(box(mul(m, g.transform))); break;
       case O.paintImageMaskXObjectGroup: for (const g of a[0] || []) if (g.transform) img.push(box(mul(m, g.transform))); break;
-      case O.constructPath: { const q = a[2]; if (q && a[0] !== O.endPath && vec.length < 6000 && isFinite(q[0]) && isFinite(q[3])) { const b = box(m, q[0], q[1], q[2], q[3]); if (area(b) < A * .5) vec.push(b); } break; }
+      case O.constructPath: {
+        const q = a[2], ok = q && isFinite(q[0]) && isFinite(q[3]), b = ok && box(m, q[0], q[1], q[2], q[3]);
+        if (ok && a[0] !== O.endPath && b[2] >= b[0] && b[3] >= b[1]) { const rich = (a[1]?.[0]?.length || 0) > 60; if (rich) b.n = 4; if (rich || area(b) < A * .5) vec.push(b); } // tek parça büyük çizim de şekildir, düz kutu değil
+        if (cut) { if (ok) clip = b; cut = false; } break;
+      }
     }
   });
-  if (!img.length && vec.length < 4) return []; const raw = [...img];
+  const out = L => Object.assign(L, { miss }); if (!img.length && vec.length < 4 && !vec.some(b => b.n)) return out([]); const raw = [...img];
   const T = items.map(t => { const [x, y] = v.convertToViewportPoint(t.transform[4], t.transform[5]), s = Math.hypot(t.transform[2], t.transform[3]) || 10; return { x, y, s, w: t.width, t: t.str.trim(), cx: x + t.width / 2, cy: y - s * .35 }; }).filter(t => t.t);
   const inside = (t, b) => t.cx > b[0] - 1 && t.cx < b[2] + 1 && t.cy > b[1] - 1 && t.cy < b[3] + 1, chars = b => T.reduce((n, t) => n + (inside(t, b) ? t.t.length : 0), 0);
   const big = b => b[2] - b[0] >= 40 && b[3] - b[1] >= 30 && area(b) >= A * .008;
   // üstünde uzun yazı olan resim zemindir, şekil değil
-  const F = cluster(img.filter(b => area(b) > 4), 3).map(x => x.b).filter(b => big(b) && chars(b) <= (area(b) > A * .7 ? 100 : 260));
-  for (const { b, n } of cluster(vec.filter(b => !F.some(f => b[0] > f[0] - 2 && b[2] < f[2] + 2 && b[1] > f[1] - 2 && b[3] < f[3] + 2)), 9)) {
-    if (n < 4 || !big(b) || b[3] - b[1] < 40 || area(b) > A * .7 || chars(b) > 220) continue;
+  // (zemin önce ayrılır, yoksa üstündeki gerçek resmi de içine alıp götürür)
+  const back = b => area(b) > A * .7 && chars(b) > 100, keep = b => { const ok = chars(b) <= (area(b) > A * .7 ? 100 : 260); if (!ok) miss = true; return ok; };
+  if (img.some(back)) miss = true;
+  const F = cluster(img.filter(b => area(b) > 4 && !back(b)), 3).map(x => x.b).filter(b => big(b) && keep(b));
+  const grow = b => {
     let q = b; // eksen sayıları ve parça adları: kısa, yanında başka yazı olmayanlar
     const lone = t => !T.some(u => u !== t && Math.abs(u.y - t.y) < 2 && !inside(u, b) && u.x < t.x + t.w + 14 && t.x < u.x + u.w + 14 && u.t.length > 12);
-    for (const t of T) if (t.t.length < 25 && !CAP.test(t.t) && t.w < (b[2] - b[0]) * .5 && (near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 7) || (t.cy > b[1] - 4 && t.cy < b[3] + 4 && near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 30))) && lone(t)) q = union(q, [t.x, t.y - t.s, t.x + t.w, t.y + t.s * .25]);
+    const prose = t => t.t.length > 5 && T.filter(u => u !== t && Math.abs(u.x - t.x) < 3 && Math.abs(u.s - t.s) < .6 && Math.abs(u.y - t.y) < t.s * 4.5 && u.t.length > 5).length > 2; // alt alta satırlar: yandaki açıklama
+    for (const t of T) if (t.t.length < 25 && !CAP.test(t.t) && t.w < (b[2] - b[0]) * .5 && (near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 7) || (t.cy > b[1] - 4 && t.cy < b[3] + 4 && near(b, [t.x, t.y - t.s, t.x + t.w, t.y], 30))) && lone(t) && !prose(t)) q = union(q, [t.x, t.y - t.s, t.x + t.w, t.y + t.s * .25]);
+    return q;
+  };
+  for (const { b, n } of cluster(thin(vec).filter(b => !F.some(f => b[0] > f[0] - 2 && b[2] < f[2] + 2 && b[1] > f[1] - 2 && b[3] < f[3] + 2)), 9)) {
+    if (n < 4 || !big(b) || b[3] - b[1] < 40) continue; if (area(b) > A * (chars(b) ? .7 : .92) || chars(b) > 220) { miss = true; continue; }
+    const q = grow(b);
     const hit = F.findIndex(f => near(f, q, 0)); if (hit >= 0) F[hit] = union(F[hit], q); else F.push([q[0] - 4, q[1] - 4, q[2] + 4, q[3] + 4]);
   }
-  return cluster(F, 0).map(x => x.b).filter(b => chars(b) <= 320).map(b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])]).map(b => { // yalnız resimden oluşan şeklin gerçek piksel genişliği (üstünde yazı ya da çizgi varsa bilinmez)
+  // dışarıdan yerleştirilmiş çizim: parçaları birbirinden uzak olsa da tek şekildir
+  for (const f of forms) { const q = grow(f); if (!F.some(x => near(x, q, 0)) && (big(q) || q[2] - q[0] > W * .4 && q[3] - q[1] > 18) && chars(q) <= 220) F.push(q); }
+  return out(cluster(F, 0).map(x => x.b).filter(b => chars(b) <= 320 || !(miss = true)).map(b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])]).map(b => { // yalnız resimden oluşan şeklin gerçek piksel genişliği (üstünde yazı ya da çizgi varsa bilinmez)
     const I = raw.filter(q => near(q, b, 0) && area(q) > area(b) * .05); b.px = I.length && I.every(q => q.d > 0) && !chars(b) && !vec.some(q => near(q, b, -2) && area(q) < area(b) * .8) ? Math.round(Math.max(...I.map(q => q.d)) * (b[2] - b[0])) : 0; return b;
-  }).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  }).sort((a, b) => a[1] - b[1] || a[0] - b[0]));
+}
+// Komutlardan çıkarılamayan şekiller (taranmış sayfa, tek parça zemin): sayfa küçük çizilir, yazıların yeri düşülür, geriye kalan büyük lekeler resimdir
+async function seeFigures(pg, v, items, have) {
+  const W = v.width, H = v.height, q = Math.min(2, 420 / W), c = canvas(Math.round(W * q), Math.round(H * q)), w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true });
+  await pg.render({ canvas: c, canvasContext: x, viewport: pg.getViewport({ scale: q }) }).promise;
+  const d = x.getImageData(0, 0, w, h).data, hist = new Map(), id = k => (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; c.width = 0;
+  for (let k = 0; k < d.length; k += 28) add(hist, id(k), 1); const z = mode(hist), bg = [z >> 8, z >> 4 & 15, z & 15].map(n => n * 16 + 8);
+  const T = items.filter(t => t.str.trim()).map(t => { const [a, b] = v.convertToViewportPoint(t.transform[4], t.transform[5]), s = Math.hypot(t.transform[2], t.transform[3]) || 10; return Math.abs(t.transform[1]) > Math.abs(t.transform[0]) * .3 ? { b: [a - s * 1.2, b - t.width - 2, a + s * .5, b + 2], n: 0 } : { b: [a - 2, b - s * 1.1, a + t.width + 2, b + s * .4], n: t.str.trim().length }; });
+  const S = 5, gw = Math.ceil(W / S), gh = Math.ceil(H / S), cell = new Float32Array(gw * gh), hide = new Uint8Array(w * h);
+  for (const b of [...T.map(t => t.b), ...have]) for (let j = Math.max(0, Math.floor(b[1] * q)); j < Math.min(h, b[3] * q); j++) hide.fill(1, j * w + Math.max(0, Math.min(w, Math.floor(b[0] * q))), j * w + Math.max(0, Math.min(w, Math.ceil(b[2] * q))));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = (j * w + i) * 4; if (!hide[j * w + i] && Math.abs(d[k] - bg[0]) + Math.abs(d[k + 1] - bg[1]) + Math.abs(d[k + 2] - bg[2]) > 110) cell[Math.min(gh - 1, j / q / S | 0) * gw + Math.min(gw - 1, i / q / S | 0)]++; }
+  const on = cell.map(n => n >= Math.max(2, S * S * q * q * .05) ? 1 : 0), out = [], A = W * H;
+  for (let s = 0; s < on.length; s++) if (on[s] === 1) {
+    let x0 = gw, y0 = gh, x1 = 0, y1 = 0, n = 0; const Q = [s]; on[s] = 2;
+    while (Q.length) { const k = Q.pop(), i = k % gw, j = k / gw | 0; n++; x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); for (let b = Math.max(0, j - 2); b <= Math.min(gh - 1, j + 2); b++) for (let a = Math.max(0, i - 2); a <= Math.min(gw - 1, i + 2); a++) if (on[b * gw + a] === 1) { on[b * gw + a] = 2; Q.push(b * gw + a); } }
+    if (n > 3) { const b = [x0 * S, y0 * S, Math.min(W, (x1 + 1) * S), Math.min(H, (y1 + 1) * S)]; b.n = n; out.push(b); }
+  }
+  const chars = b => T.reduce((n, t) => { const cx = (t.b[0] + t.b[2]) / 2, cy = (t.b[1] + t.b[3]) / 2; return n + (cx > b[0] && cx < b[2] && cy > b[1] && cy < b[3] ? t.n : 0); }, 0);
+  return cluster(out, 4).filter(({ b, n }) => b[2] - b[0] > W * .14 && b[3] - b[1] > H * .07 && area(b) > A * .025 && area(b) < A * .95 && n * S * S > area(b) * .12 && chars(b) <= (area(b) > A * .7 ? 100 : 260)).map(({ b }) => Object.assign([...b], { px: 0, seen: true }));
 }
 // Az pikselli resmi yumuşakça büyütür. PDF.js büyütürken pikselleri kare kare bırakıyor; önce gerçek boyuna indirilir, sonra adım adım çıkarılır.
 function smooth(c, px) {
@@ -201,6 +244,7 @@ async function pageLines(pdf, i, fonts) {
   const pg = await pdf.getPage(i + 1), v = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
   const need = tc.items.some(t => t.fontName && !fonts.has(t.fontName));
   let figs = []; try { figs = findFigures(await pg.getOperatorList(), lib.OPS, v, tc.items.filter(t => t.str)); } catch (e) { console.warn('sayfa', i + 1, e); }
+  if (figs.miss) try { figs = [...figs, ...await seeFigures(pg, v, tc.items.filter(t => t.str), figs)].sort((a, b) => a[1] - b[1] || a[0] - b[0]); } catch (e) { console.warn('sayfa', i + 1, e); }
   if (need) {
     for (const t of tc.items) if (t.fontName && !fonts.has(t.fontName)) {
       let f = null; try { f = pg.commonObjs.has(t.fontName) ? pg.commonObjs.get(t.fontName) : null; } catch { /* yok */ }
@@ -251,7 +295,7 @@ export async function extractText(pdf, onProgress) {
 
   // her sayfada aynı yerde duran süs ve logolar
   const orn = new Map(), ok = b => b.map(x => Math.round(x / 5)).join(); for (const p of pages) for (const b of p.figs) add(orn, ok(b), 1);
-  for (const p of pages) p.figs = p.figs.filter(b => !(orn.get(ok(b)) >= 4 && (area(b) < p.w * p.h * .06 || b[3] < p.h * .16 || b[1] > p.h * .84)));
+  for (const p of pages) p.figs = p.figs.filter(b => !(orn.get(ok(b)) >= 4 && (b.seen || area(b) < p.w * p.h * .06 || b[3] < p.h * .16 || b[1] > p.h * .84)));
 
   const sz = new Map(); for (const p of pages) for (const l of p.lines) add(sz, Math.round(l.size * 2) / 2, l.t.length);
   const body = mode(sz) || 12, lead = new Map(), rightM = new Map();
@@ -270,10 +314,10 @@ export async function extractText(pdf, onProgress) {
     let prev = null, cap = null; const wait = p.figs.map(b => ({ k: 'im', pg: pi, runs: [], b: [b[0] / p.w, b[1] / p.h, (b[2] - b[0]) / p.w, (b[3] - b[1]) / p.h], y0: b[1], y1: b[3], x0: b[0], x1: b[2], ar: (b[3] - b[1]) / (b[2] - b[0]), px: b.px || 0, r: Math.min(1, (b[2] - b[0]) / width) })), figs = [...wait];
     for (const l of p.lines) {
       for (let f; (f = wait.findIndex(f => l.y - l.size * .5 > f.y0 && l.x < f.x1 && l.r > f.x0)) >= 0;) place(wait.splice(f, 1)[0]);
-      // resim altı/üstü yazısı
-      const small = l.size < body * .94, by = figs.some(f => l.x < f.x1 + 20 && l.r > f.x0 - 20 && (l.y > f.y1 - 2 && l.y - l.size - f.y1 < (CAP.test(l.t) ? 40 : 14) || l.y < f.y0 + 2 && f.y0 - l.y < 30 && CAP.test(l.t)));
+      // resim altı/üstü/yanı yazısı
+      const small = l.size < body * .94, side = small && /\p{L}{3}/u.test(l.t) && l.r - l.x < p.w * .4 && figs.find(f => (l.x > f.x1 - 3 || l.r < f.x0 + 3) && l.y > f.y0 && l.y - l.size < f.y1), by = side || figs.some(f => l.x < f.x1 + 20 && l.r > f.x0 - 20 && (l.y > f.y1 - 2 && l.y - l.size - f.y1 < (CAP.test(l.t) ? 40 : 14) || l.y < f.y0 + 2 && f.y0 - l.y < 30 && CAP.test(l.t)));
       if (cap && l.y > cap.y && l.y - cap.y < l.size * 1.75 && Math.abs(l.size - cap.size) < .6 && (cap.size < body * .94 || !/[.!?]\s*$/.test(cap.t))) { const z = cap.runs[cap.runs.length - 1]; if (/\p{L}[-‐\u00ad]\s*$/u.test(z.s) && /^\s*\p{Ll}/u.test(l.t)) z.s = z.s.replace(/[-‐\u00ad]\s*$/, ''); else cap.runs.push({ s: ' ' }); cap.runs.push(...l.runs); cap.y = l.y; cap.t = l.t; continue; }
-      cap = null;
+      cap = null; if (side && wait.includes(side)) place(wait.splice(wait.indexOf(side), 1)[0]);
       if (by && (CAP.test(l.t) || small)) { cap = { k: 'cap', pg: pi, runs: [...l.runs], y: l.y, size: l.size, t: l.t }; place(cap); continue; }
       const bigger = l.size > body * 1.16, bold = l.runs.every(r => r.b || !r.s.trim()), li = l.x - left, ri = right - l.r;
       const centered = li > width * .08 && ri > width * .08 && Math.abs(li - ri) < width * .1;
