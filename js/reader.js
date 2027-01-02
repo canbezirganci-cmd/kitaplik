@@ -22,7 +22,6 @@ import { addRead, minutes, span } from './pil.js';
 import { termRegex, passage, defScore } from './terms.js';
 import { makeRange, offsetOf, indexText, lineRects, plain, tidy, lower } from './text.js';
 import { recordTime, openMap } from './harita.js';
-import { startSession, end as endSession } from './seans.js';
 
 export const COLORS = { sari: '#ffd23f', yesil: '#6fd08c', mavi: '#6db3ff', pembe: '#ff8fb1' };
 
@@ -33,7 +32,7 @@ export class Reader {
     this.title = h('b'); this.btnBm = ibtn('mark', 'Yer imi', () => this.toggleBookmark());
     this.top = h('div.rtop',
       h('div.pill.glass', ibtn('back', 'Kitaplığa dön', () => this.close()), ibtn('list', 'İçindekiler', () => this.openToc())),
-      h('div.pill.glass', ibtn('sun', 'Işık', () => settingsPanel(this, 'isik')), ibtn('aa', 'Görünüm', () => settingsPanel(this)), ibtn('search', 'Ara', () => this.openSearch()), this.btnBm, ibtn('clock', 'Okuma seansı', () => startSession(this))));
+      h('div.pill.glass', ibtn('sun', 'Işık', () => settingsPanel(this, 'isik')), ibtn('aa', 'Görünüm', () => settingsPanel(this)), ibtn('search', 'Ara', () => this.openSearch()), this.btnBm));
     this.range = h('input', { type: 'range', min: '0', max: '1000', step: '1', 'aria-label': 'Kitapta ilerle' }); this.tip = h('div.tip.glass');
     this.bot = h('div.rbot', this.tip, h('div.scrub.glass', this.where = h('div.yer', h('b'), h('span')), liquidRange(this.range)), h('button.orb.glass', { type: 'button', 'aria-label': 'Asistan', onclick: () => { this.chrome(false); openAssistant(this); } }, h('div.orbin'), icon('ai')));
     this.backBtn = h('button.backpill.glass', { type: 'button', onclick: () => { const b = this.backs.pop(); if (b) this.goto(b, false); this.showBack(); } }, icon('undo'), h('span', 'Geri dön'));
@@ -127,7 +126,7 @@ export class Reader {
     this.src?.reset(); this.zoomK = 1; return this.view.go(this.isPage() ? { pg: this.book.pg || 0 } : { ...this.pos() });
   }
   idle() { setBack(); this.chrome(false); this.backs = []; this.showBack(); this.unpick(); this.hud.classList.remove('on'); this.tip.classList.remove('on'); }
-  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ endSession(true); this.persist(); closeSheets(); this.idle(); const b = this.book, p = this.peek, now = this.spot(), l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); if (p) { Object.assign(b, p); this.peek = null; this.showPeek(); } this.onClose(b, l, p && !b.done && Math.abs(now.pct - p.pct) > .002 && now); }
+  close() { if (!this.book || this.closing) return; this.track(null, {}); /* son sayfada geçen süre */ this.persist(); closeSheets(); this.idle(); const b = this.book, p = this.peek, now = this.spot(), l = landing(this.makeCover(b)); this.view?.stop?.(); this.closing = setTimeout(() => { this.root.classList.remove('on'); this.closing = setTimeout(() => this.teardown(), 260); }, 150); if (p) { Object.assign(b, p); this.peek = null; this.showPeek(); } this.onClose(b, l, p && !b.done && Math.abs(now.pct - p.pct) > .002 && now); }
   teardown() {
     clearTimeout(this.closing); this.closing = 0; this.tilt.stop(); this.tiltAsked = false; this.idle(); this.unpin(true); this.figMap = null; this.ctx = null; clearTimeout(this.sv);
     this.view?.destroy?.(); this.view = null; this.root.classList.remove('on'); this.stage.replaceChildren();
